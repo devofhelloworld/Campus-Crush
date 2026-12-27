@@ -53,7 +53,7 @@ export function ReportModal({ targetId, targetName, onClose, onSubmitted }: Prop
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-[#e6e1db] bg-white p-5 shadow-lg">
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#e6e1db] bg-white p-5 shadow-lg">
         <h2 className="text-base font-semibold">Report {targetName}</h2>
         <p className="mt-1 text-xs text-[#5d5b63]">
           Reports go to moderation. Urgent categories are prioritized for rapid review.

@@ -278,7 +278,7 @@ export default function ChatPage() {
           )}
         </aside>
 
-        <section className={`card flex h-[480px] flex-col p-0 ${selected ? 'flex' : 'hidden md:flex'}`}>
+        <section className={`card flex h-[calc(100dvh-210px)] min-h-[380px] max-h-[680px] flex-col p-0 ${selected ? 'flex' : 'hidden md:flex'}`}>
           {!selected ? (
             <div className="flex flex-1 items-center justify-center p-6 text-sm text-[#5d5b63]">
               Select a friend to start chatting.

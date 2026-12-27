@@ -308,7 +308,7 @@ export default function AnonymousChatPage() {
       )}
 
       {status === 'MATCHED' && sessionId && (
-        <div className="card flex h-[480px] flex-col p-0">
+        <div className="card flex h-[calc(100dvh-240px)] min-h-[380px] max-h-[680px] flex-col p-0">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e6e1db] px-4 py-3">
             <div>
               <p className="text-sm font-semibold">
@@ -387,7 +387,7 @@ export default function AnonymousChatPage() {
 
       {reportOpen && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-          <form onSubmit={submitReport} className="w-full max-w-md rounded-2xl border border-[#e6e1db] bg-white p-5 shadow-lg space-y-3">
+          <form onSubmit={submitReport} className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#e6e1db] bg-white p-5 shadow-lg space-y-3">
             <h2 className="text-base font-semibold">Report anonymous chat</h2>
             <p className="text-xs text-[#5d5b63]">This ends the chat and preserves the log for moderation review.</p>
             <select className="input" value={reportCategory} onChange={(e) => setReportCategory(e.target.value as ReportCategory)}>

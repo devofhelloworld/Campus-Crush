@@ -214,7 +214,7 @@ export default function AdminPage() {
                   <td className="py-2.5 pr-3">{u.email}</td>
                   <td className="py-2.5 pr-3">{u.status}</td>
                   <td className="py-2.5 pr-3">{u._count.warningsReceived}</td>
-                  <td className="py-2.5 flex gap-2">
+                  <td className="py-2.5 flex flex-nowrap gap-2">
                     <button onClick={() => warnUser(u.id)} className="btn-secondary py-1 px-2 text-xs">Warn</button>
                     {u.id !== user.userId && (
                       <button onClick={() => toggleSuspend(u)} className={u.status === 'SUSPENDED' ? 'btn-secondary py-1 px-2 text-xs' : 'btn-danger py-1 px-2 text-xs'}>

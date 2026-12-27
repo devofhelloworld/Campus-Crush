@@ -239,7 +239,7 @@ export default function FriendsPage() {
 
       {preview && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[#e6e1db] bg-white p-5 shadow-lg space-y-3">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#e6e1db] bg-white p-5 shadow-lg space-y-3">
             <h2 className="text-base font-semibold">How {preview.name} sees your profile</h2>
             <div className="rounded-xl border border-[#e6e1db] bg-[#faf9f7] p-4 space-y-1.5 text-sm">
               <p className="font-semibold">{preview.profile.name}</p>
