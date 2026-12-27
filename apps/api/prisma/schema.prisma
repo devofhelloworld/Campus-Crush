@@ -1,0 +1,366 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+
+enum UserRole {
+  STUDENT
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  WARNED
+  SUSPENDED
+}
+
+enum GenderOption {
+  WOMAN
+  MAN
+  NON_BINARY
+  PREFER_NOT_TO_SAY
+}
+
+enum OtpPurpose {
+  SIGNUP
+  LOGIN
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum ChatType {
+  FRIEND
+  ANONYMOUS
+}
+
+enum ReportTargetType {
+  PROFILE
+  MESSAGE
+}
+
+enum ReportCategory {
+  HARASSMENT
+  IMPERSONATION
+  SPAM
+  NON_CONSENSUAL_IMAGERY
+  UNDERAGE
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+// ---------- M1 Core Models ----------
+
+model Campus {
+  id          String   @id @default(cuid())
+  name        String
+  city        String
+  emailDomain String   @unique @map("email_domain")
+  isApproved  Boolean  @default(false) @map("is_approved")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users User[]
+
+  @@map("campuses")
+}
+
+model User {
+  id                        String     @id @default(cuid())
+  campusId                  String     @map("campus_id")
+  email                     String     @unique
+  role                      UserRole   @default(STUDENT)
+  status                    UserStatus @default(ACTIVE)
+  dateOfBirth               DateTime   @map("date_of_birth") @db.Date
+  termsAcceptedAt           DateTime   @map("terms_accepted_at")
+  privacyAcceptedAt         DateTime   @map("privacy_accepted_at")
+  consentVersion            String     @map("consent_version")
+  suspendedReason           String?    @map("suspended_reason")
+  suspendedAt               DateTime?  @map("suspended_at")
+  emailNotificationsEnabled Boolean    @default(true) @map("email_notifications_enabled")
+  createdAt                 DateTime   @default(now()) @map("created_at")
+  updatedAt                 DateTime   @updatedAt @map("updated_at")
+
+  campus           Campus         @relation(fields: [campusId], references: [id])
+  profile          Profile?
+  sessions         Session[]
+  blocksInitiated  Block[]        @relation("Blocker")
+  blocksReceived   Block[]        @relation("Blocked")
+  reportsSubmitted Report[]       @relation("Reporter")
+  reportsResolved  Report[]       @relation("ReportResolver")
+  warningsReceived Warning[]      @relation("WarnedUser")
+  warningsIssued   Warning[]      @relation("WarningAdmin")
+  auditLogs        AuditLog[]     @relation("AuditAdmin")
+
+  // M2-M5 relations
+  friendshipsSent     Friendship[]   @relation("FriendshipRequester")
+  friendshipsReceived Friendship[]   @relation("FriendshipReceiver")
+  sharingRulesOwned   SharingRule[]  @relation("SharingOwner")
+  sharingRulesTarget  SharingRule[]  @relation("SharingFriend")
+  chatSessionsAsA     ChatSession[]  @relation("ChatUserA")
+  chatSessionsAsB     ChatSession[]  @relation("ChatUserB")
+  messagesSent        Message[]
+  crushesSent         Crush[]        @relation("CrushFrom")
+  crushesReceived     Crush[]        @relation("CrushTo")
+  matchesAsA          Match[]        @relation("MatchUserA")
+  matchesAsB          Match[]        @relation("MatchUserB")
+  notifications       Notification[]
+
+  @@index([campusId])
+  @@index([status])
+  @@map("users")
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+  userAgent  String?  @map("user_agent")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model EmailOtp {
+  id             String     @id @default(cuid())
+  email          String
+  purpose        OtpPurpose
+  codeHash       String     @map("code_hash")
+  salt           String
+  attempts       Int        @default(0)
+  maxAttempts    Int        @default(5) @map("max_attempts")
+  pendingPayload Json?      @map("pending_payload")
+  expiresAt      DateTime   @map("expires_at")
+  consumedAt     DateTime?  @map("consumed_at")
+  createdAt      DateTime   @default(now()) @map("created_at")
+
+  @@index([email, purpose])
+  @@index([expiresAt])
+  @@map("email_otps")
+}
+
+model Profile {
+  userId        String        @id @map("user_id")
+  name          String
+  photoUrl      String?       @map("photo_url")
+  branch        String?
+  year          Int?
+  interests     String[]      @default([])
+  bio           String?
+  phone         String?
+  socialLinks   Json          @default("{}") @map("social_links")
+  gender        GenderOption?
+  isSearchable  Boolean       @default(true) @map("is_searchable")
+  visibleFields String[]      @default([]) @map("visible_fields")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isSearchable])
+  @@index([name])
+  @@map("profiles")
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String   @map("blocker_id")
+  blockedId String   @map("blocked_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+model Report {
+  id               String           @id @default(cuid())
+  reporterId       String?          @map("reporter_id")
+  targetType       ReportTargetType @map("target_type")
+  targetId         String           @map("target_id")
+  category         ReportCategory
+  description      String?
+  isUrgent         Boolean          @default(false) @map("is_urgent")
+  urgentDeadlineAt DateTime?        @map("urgent_deadline_at")
+  status           ReportStatus     @default(OPEN)
+  resolutionNote   String?          @map("resolution_note")
+  resolvedById     String?          @map("resolved_by_id")
+  resolvedAt       DateTime?        @map("resolved_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  reporter   User?     @relation("Reporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  resolvedBy User?     @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  warnings   Warning[]
+
+  @@index([status, isUrgent, createdAt])
+  @@index([targetType, targetId])
+  @@map("reports")
+}
+
+model Warning {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  adminId   String?  @map("admin_id")
+  reportId  String?  @map("report_id")
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User    @relation("WarnedUser", fields: [userId], references: [id], onDelete: Cascade)
+  admin  User?   @relation("WarningAdmin", fields: [adminId], references: [id], onDelete: SetNull)
+  report Report? @relation(fields: [reportId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("warnings")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  adminId    String?  @map("admin_id")
+  action     String
+  targetType String   @map("target_type")
+  targetId   String?  @map("target_id")
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  admin User? @relation("AuditAdmin", fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([adminId])
+  @@map("audit_logs")
+}
+
+// ---------- M2-M5 Schema Models (prepared for upcoming milestones) ----------
+
+model Friendship {
+  id          String           @id @default(cuid())
+  requesterId String           @map("requester_id")
+  receiverId  String           @map("receiver_id")
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  receiver  User @relation("FriendshipReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, receiverId])
+  @@index([receiverId, status])
+  @@map("friendships")
+}
+
+model SharingRule {
+  id            String   @id @default(cuid())
+  ownerId       String   @map("owner_id")
+  friendId      String   @map("friend_id")
+  visibleFields String[] @default([]) @map("visible_fields")
+  preset        String?
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  owner  User @relation("SharingOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  friend User @relation("SharingFriend", fields: [friendId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, friendId])
+  @@map("sharing_rules")
+}
+
+model ChatSession {
+  id         String    @id @default(cuid())
+  userAId    String    @map("user_a_id")
+  userBId    String    @map("user_b_id")
+  type       ChatType
+  aRevealed  Boolean   @default(false) @map("a_revealed")
+  bRevealed  Boolean   @default(false) @map("b_revealed")
+  underHold  Boolean   @default(false) @map("under_hold")
+  startedAt  DateTime  @default(now()) @map("started_at")
+  endedAt    DateTime? @map("ended_at")
+  expiresAt  DateTime? @map("expires_at")
+
+  userA    User      @relation("ChatUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB    User      @relation("ChatUserB", fields: [userBId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userAId, type])
+  @@index([userBId, type])
+  @@index([expiresAt])
+  @@map("chat_sessions")
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  sessionId String   @map("session_id")
+  senderId  String   @map("sender_id")
+  body      String
+  sentAt    DateTime @default(now()) @map("sent_at")
+
+  session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sender  User        @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, sentAt])
+  @@map("messages")
+}
+
+model Crush {
+  id        String   @id @default(cuid())
+  fromId    String   @map("from_id")
+  toId      String   @map("to_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  from User @relation("CrushFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  to   User @relation("CrushTo", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@unique([fromId, toId])
+  @@index([toId])
+  @@map("crushes")
+}
+
+model Match {
+  id        String   @id @default(cuid())
+  userAId   String   @map("user_a_id")
+  userBId   String   @map("user_b_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  userA User @relation("MatchUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB User @relation("MatchUserB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@map("matches")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  type      String
+  payload   Json      @default("{}")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}

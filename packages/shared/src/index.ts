@@ -1,0 +1,148 @@
+export const UserRoles = ['STUDENT', 'ADMIN'] as const;
+export type UserRole = (typeof UserRoles)[number];
+
+export const UserStatuses = ['ACTIVE', 'WARNED', 'SUSPENDED'] as const;
+export type UserStatus = (typeof UserStatuses)[number];
+
+export const GenderOptions = ['WOMAN', 'MAN', 'NON_BINARY', 'PREFER_NOT_TO_SAY'] as const;
+export type GenderOption = (typeof GenderOptions)[number];
+
+export const ProfileFieldNames = [
+  'photoUrl',
+  'branch',
+  'year',
+  'interests',
+  'bio',
+  'phone',
+  'socialLinks',
+  'gender',
+] as const;
+export type ProfileFieldName = (typeof ProfileFieldNames)[number];
+
+export const ReportTargetTypes = ['PROFILE', 'MESSAGE'] as const;
+export type ReportTargetType = (typeof ReportTargetTypes)[number];
+
+export const ReportCategories = [
+  'HARASSMENT',
+  'IMPERSONATION',
+  'SPAM',
+  'NON_CONSENSUAL_IMAGERY',
+  'UNDERAGE',
+  'OTHER',
+] as const;
+export type ReportCategory = (typeof ReportCategories)[number];
+
+export const UrgentReportCategories: readonly ReportCategory[] = [
+  'NON_CONSENSUAL_IMAGERY',
+  'UNDERAGE',
+];
+
+export const ReportStatuses = ['OPEN', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED'] as const;
+export type ReportStatus = (typeof ReportStatuses)[number];
+
+export const OtpPurposes = ['SIGNUP', 'LOGIN'] as const;
+export type OtpPurpose = (typeof OtpPurposes)[number];
+
+export const SharingPresets = ['ACQUAINTANCE', 'FRIEND', 'CLOSE_FRIEND'] as const;
+export type SharingPreset = (typeof SharingPresets)[number];
+
+export const SHARING_PRESET_FIELDS: Record<SharingPreset, readonly ProfileFieldName[]> = {
+  ACQUAINTANCE: [],
+  FRIEND: ['photoUrl', 'branch', 'year', 'interests', 'bio'],
+  CLOSE_FRIEND: ['photoUrl', 'branch', 'year', 'interests', 'bio', 'phone', 'socialLinks', 'gender'],
+};
+
+export type FriendshipRelation = 'NONE' | 'PENDING_SENT' | 'PENDING_RECEIVED' | 'ACCEPTED';
+
+export interface FriendEntryDTO {
+  friendshipId: string;
+  userId: string;
+  name: string;
+  campusName: string;
+  myRule: {
+    visibleFields: ProfileFieldName[];
+    preset: SharingPreset | 'CUSTOM';
+  };
+}
+
+export interface FriendRequestDTO {
+  id: string;
+  userId: string;
+  name: string;
+  campusName: string;
+  createdAt: string;
+}
+
+export const CONSENT_VERSION = 'v1.0-draft';
+export const OTP_TTL_MINUTES = 10;
+export const OTP_MAX_ATTEMPTS = 5;
+export const MINIMUM_AGE_YEARS = 18;
+export const URGENT_REPORT_SLA_HOURS = 24;
+
+export interface SocialLinks {
+  instagram?: string;
+  linkedin?: string;
+  github?: string;
+  twitter?: string;
+  website?: string;
+}
+
+export interface CampusDTO {
+  id: string;
+  name: string;
+  city: string;
+  emailDomain: string;
+  isApproved: boolean;
+  createdAt: string;
+}
+
+export interface OwnProfileDTO {
+  userId: string;
+  email: string;
+  role: UserRole;
+  status: UserStatus;
+  campus: {
+    id: string;
+    name: string;
+    city: string;
+    emailDomain: string;
+  };
+  name: string;
+  photoUrl: string | null;
+  branch: string | null;
+  year: number | null;
+  interests: string[];
+  bio: string | null;
+  phone: string | null;
+  socialLinks: SocialLinks;
+  gender: GenderOption | null;
+  isSearchable: boolean;
+  visibleFields: ProfileFieldName[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicProfileDTO {
+  userId: string;
+  name: string;
+  campusName: string;
+  campusCity: string;
+  friendshipStatus?: FriendshipRelation;
+  friendshipId?: string | null;
+  photoUrl?: string | null;
+  branch?: string | null;
+  year?: number | null;
+  interests?: string[];
+  bio?: string | null;
+  phone?: string | null;
+  socialLinks?: SocialLinks;
+  gender?: GenderOption | null;
+}
+
+export interface ApiErrorResponse {
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}

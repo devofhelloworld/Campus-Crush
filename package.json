@@ -1,0 +1,24 @@
+{
+  "name": "campus-crush",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@campus-crush/api & npm run dev --workspace=@campus-crush/web",
+    "dev:api": "npm run dev --workspace=@campus-crush/api",
+    "dev:web": "npm run dev --workspace=@campus-crush/web",
+    "build": "npm run build --workspace=@campus-crush/shared && npm run build --workspace=@campus-crush/api && npm run build --workspace=@campus-crush/web",
+    "typecheck": "npm run typecheck --workspace=@campus-crush/shared && npm run typecheck --workspace=@campus-crush/api && npm run typecheck --workspace=@campus-crush/web",
+    "test": "npm run test --workspace=@campus-crush/api",
+    "db:generate": "npm run db:generate --workspace=@campus-crush/api",
+    "db:migrate": "npm run db:migrate --workspace=@campus-crush/api",
+    "db:push": "npm run db:push --workspace=@campus-crush/api",
+    "db:seed": "npm run db:seed --workspace=@campus-crush/api"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

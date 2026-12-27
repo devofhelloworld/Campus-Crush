@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #faf9f7;
+  --surface: #ffffff;
+  --ink: #1a1a1f;
+  --muted: #5d5b63;
+  --border: #e6e1db;
+  --accent: #c83e59;
+  --accent-hover: #a93048;
+  --accent-soft: #fdf2f4;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center rounded-lg bg-[#c83e59] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#a93048] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-secondary {
+  @apply inline-flex items-center justify-center rounded-lg border border-[#e6e1db] bg-white px-4 py-2.5 text-sm font-medium text-[#1a1a1f] transition hover:bg-[#f4f1ed] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-danger {
+  @apply inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.input {
+  @apply w-full rounded-lg border border-[#e6e1db] bg-white px-3 py-2 text-sm text-[#1a1a1f] placeholder:text-[#8c8992] focus:border-[#c83e59] focus:outline-none focus:ring-2 focus:ring-[#c83e59]/15;
+}
+
+.label {
+  @apply mb-1 block text-xs font-medium text-[#4a4850];
+}
+
+.card {
+  @apply rounded-2xl border border-[#e6e1db] bg-white p-5 sm:p-6;
+}
