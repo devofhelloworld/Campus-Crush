@@ -20,5 +20,9 @@
   },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "nodemailer": "^11.4.1"
   }
 }
