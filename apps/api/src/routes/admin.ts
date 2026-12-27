@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import type { PrismaClient, ReportStatus } from '@prisma/client';
 import { recordAuditLog } from '../lib/audit';
+import { purgeExpiredAnonymousChats } from '../lib/anon-match';
 import type { EmailService } from '../lib/email';
 import {
   adminCreateCampusSchema,
@@ -322,6 +323,48 @@ export function createAdminRouter(
         take: 100,
       });
       res.json({ logs });
+    })
+  );
+
+  // SAF-4 & ANO-4: Admin access to anonymous chat logs is always recorded in AuditLog.
+  router.get(
+    '/admin/anonymous-sessions/:id',
+    asyncHandler(async (req, res) => {
+      const session = await db.chatSession.findUnique({
+        where: { id: req.params.id },
+        include: {
+          userA: { select: { id: true, email: true, profile: { select: { name: true } } } },
+          userB: { select: { id: true, email: true, profile: { select: { name: true } } } },
+          messages: { orderBy: [{ sentAt: 'asc' }, { id: 'asc' }] },
+        },
+      });
+      if (!session || session.type !== 'ANONYMOUS') {
+        throw new HttpError(404, 'NOT_FOUND', 'Anonymous session not found.');
+      }
+
+      await recordAuditLog(db, {
+        adminId: req.authUser!.id,
+        action: 'VIEW_ANON_CHAT_LOG',
+        targetType: 'CHAT_SESSION',
+        targetId: session.id,
+      });
+
+      res.json({ session });
+    })
+  );
+
+  // ANO-9: Purge expired anonymous chat logs not under moderation/legal hold.
+  router.post(
+    '/admin/anonymous/purge',
+    asyncHandler(async (req, res) => {
+      const deleted = await purgeExpiredAnonymousChats(db);
+      await recordAuditLog(db, {
+        adminId: req.authUser!.id,
+        action: 'PURGE_ANON_CHATS',
+        targetType: 'CHAT_SESSION',
+        metadata: { deletedCount: deleted },
+      });
+      res.json({ deletedCount: deleted });
     })
   );
 

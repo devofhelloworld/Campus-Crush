@@ -52,6 +52,12 @@ export default function HomePage() {
             Real-time text messaging with your friends, ordered delivery, and auto-reconnect.
           </p>
         </Link>
+        <Link href="/anonymous" className="card transition hover:border-[#c83e59]/50">
+          <h2 className="font-semibold">Anonymous chat</h2>
+          <p className="mt-1 text-sm text-[#5d5b63]">
+            Opt-in filtered matching, hidden identities until mutual reveal, and one-tap safety controls.
+          </p>
+        </Link>
         <Link href="/search" className="card transition hover:border-[#c83e59]/50">
           <h2 className="font-semibold">Find students</h2>
           <p className="mt-1 text-sm text-[#5d5b63]">
@@ -73,9 +79,9 @@ export default function HomePage() {
           </Link>
         ) : (
           <div className="card bg-[#f6f3ef]">
-            <h2 className="font-semibold text-[#4a4850]">Coming next (M4–M5)</h2>
+            <h2 className="font-semibold text-[#4a4850]">Coming next (M5)</h2>
             <p className="mt-1 text-sm text-[#5d5b63]">
-              Anonymous chat with filters and secret crush matching.
+              Secret crush matching and closed beta readiness.
             </p>
           </div>
         )}

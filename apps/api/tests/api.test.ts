@@ -290,11 +290,38 @@ function createFakeDb() {
       },
     },
     chatSession: {
-      findUnique: async ({ where }: any) => chatSessions.find((s) => s.id === where.id) || null,
-      findFirst: async ({ where }: any) =>
-        chatSessions.find(
-          (s) => s.type === where.type && s.userAId === where.userAId && s.userBId === where.userBId
-        ) || null,
+      findUnique: async ({ where, include }: any) => {
+        const s = chatSessions.find((x) => x.id === where.id);
+        if (!s) return null;
+        if (!include) return s;
+        return {
+          ...s,
+          userA: include.userA ? attachUser(users.find((u) => u.id === s.userAId)) : undefined,
+          userB: include.userB ? attachUser(users.find((u) => u.id === s.userBId)) : undefined,
+          messages: include.messages
+            ? messages
+                .filter((m) => m.sessionId === s.id)
+                .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime() || a.id.localeCompare(b.id))
+            : undefined,
+        };
+      },
+      findFirst: async ({ where }: any) => {
+        const s = chatSessions.find((x) => {
+          if (x.type !== where.type) return false;
+          if (where.endedAt === null && x.endedAt !== null) return false;
+          if (where.userAId && x.userAId !== where.userAId) return false;
+          if (where.userBId && x.userBId !== where.userBId) return false;
+          if (where.OR && !where.OR.some((c: any) => x.userAId === c.userAId || x.userBId === c.userBId)) return false;
+          return true;
+        });
+        if (!s) return null;
+        return {
+          ...s,
+          messages: messages
+            .filter((m) => m.sessionId === s.id)
+            .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime() || a.id.localeCompare(b.id)),
+        };
+      },
       findMany: async ({ where }: any) =>
         chatSessions
           .filter(
@@ -310,9 +337,31 @@ function createFakeDb() {
               .slice(0, 1),
           })),
       create: async ({ data }: any) => {
-        const s = { id: id('cs'), startedAt: new Date(), endedAt: null, ...data };
+        const s = { id: id('cs'), aRevealed: false, bRevealed: false, underHold: false, startedAt: new Date(), endedAt: null, expiresAt: null, ...data };
         chatSessions.push(s);
         return s;
+      },
+      update: async ({ where, data }: any) => {
+        const s = chatSessions.find((x) => x.id === where.id);
+        Object.assign(s, data);
+        return s;
+      },
+      deleteMany: async ({ where }: any) => {
+        let count = 0;
+        for (let i = chatSessions.length - 1; i >= 0; i--) {
+          const s = chatSessions[i];
+          const match =
+            s.type === where.type &&
+            s.underHold === where.underHold &&
+            s.endedAt !== null &&
+            s.expiresAt !== null &&
+            s.expiresAt <= where.expiresAt.lte;
+          if (match) {
+            chatSessions.splice(i, 1);
+            count++;
+          }
+        }
+        return { count };
       },
     },
     message: {
@@ -679,5 +728,67 @@ describe('Campus Crush M1 API', () => {
     wsB.close();
     chatHub.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('matches anonymous users mutually, hides identities until mutual reveal, filters text, blocks rematch, preserves reported logs, and audits admin access (M4)', async () => {
+    const w = await signup('anonw@nitp.ac.in', 'Woman User');
+    const m = await signup('anonm@nitp.ac.in', 'Man User');
+    const admin = await signup('anonadm@nitp.ac.in', 'Mod');
+    state.users.find((u) => u.email === 'anonadm@nitp.ac.in')!.role = 'ADMIN';
+
+    await w.agent.patch('/api/profile/me').send({ gender: 'WOMAN' });
+    await m.agent.patch('/api/profile/me').send({ gender: 'MAN' });
+
+    // Incompatible preferences do not match (ANO-2)
+    expect((await w.agent.post('/api/anonymous/join').send({ preference: 'WOMAN' })).body.status).toBe('WAITING');
+    expect((await m.agent.post('/api/anonymous/join').send({ preference: 'WOMAN' })).body.status).toBe('WAITING');
+
+    // Update woman preference to MAN -> matches mutually
+    await w.agent.delete('/api/anonymous/queue');
+    const matched = await w.agent.post('/api/anonymous/join').send({ preference: 'MAN' });
+    expect(matched.body.status).toBe('MATCHED');
+    const sessionId = matched.body.sessionId;
+
+    // Neither side receives identity before mutual reveal (ANO-3)
+    const statusW = await w.agent.get('/api/anonymous/status');
+    expect(statusW.body.partnerIdentity).toBeNull();
+    expect(JSON.stringify(statusW.body)).not.toContain('Man User');
+
+    // Text filter masks phone numbers & abusive words (ANO-5)
+    const msg = await w.agent.post(`/api/anonymous/sessions/${sessionId}/messages`).send({
+      body: 'Call 9876543210 you idiot',
+    });
+    expect(msg.body.filtered).toBe(true);
+    expect(msg.body.message.body).toContain('[phone removed]');
+    expect(msg.body.message.from).toBe('ME');
+
+    const statusM = await m.agent.get('/api/anonymous/status');
+    expect(statusM.body.messages[0].from).toBe('PARTNER');
+
+    // One-sided reveal stays hidden; both reveal exposes identities (ANO-7)
+    const r1 = await w.agent.post(`/api/anonymous/sessions/${sessionId}/reveal`);
+    expect(r1.body.partnerIdentity).toBeNull();
+    const r2 = await m.agent.post(`/api/anonymous/sessions/${sessionId}/reveal`);
+    expect(r2.body.partnerIdentity.name).toBe('Woman User');
+
+    // Admin viewing anonymous chat log writes AuditLog (SAF-4)
+    const admLog = await admin.agent.get(`/api/admin/anonymous-sessions/${sessionId}`);
+    expect(admLog.status).toBe(200);
+    expect(state.auditLogs.some((l) => l.action === 'VIEW_ANON_CHAT_LOG')).toBe(true);
+
+    // Reporting puts session underHold so retention purge preserves it (ANO-9)
+    const rep = await w.agent.post(`/api/anonymous/sessions/${sessionId}/report`).send({
+      category: 'HARASSMENT',
+      alsoBlock: true,
+    });
+    expect(rep.status).toBe(201);
+
+    const purge = await admin.agent.post('/api/admin/anonymous/purge');
+    expect(purge.body.deletedCount).toBe(0);
+
+    // Blocked users are never rematched (ANO-6)
+    await w.agent.post('/api/anonymous/join').send({ preference: 'ANYONE' });
+    const retryM = await m.agent.post('/api/anonymous/join').send({ preference: 'ANYONE' });
+    expect(retryM.body.status).toBe('WAITING');
   });
 });

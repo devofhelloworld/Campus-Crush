@@ -173,5 +173,44 @@ export type WsClientEvent =
 export type WsServerEvent =
   | { type: 'connected'; userId: string }
   | { type: 'message'; message: ChatMessageDTO; clientId?: string }
+  | { type: 'anon_matched'; sessionId: string }
+  | { type: 'anon_message'; message: AnonMessageDTO }
+  | { type: 'anon_partner_left'; sessionId: string }
+  | {
+      type: 'anon_reveal_update';
+      sessionId: string;
+      myRevealed: boolean;
+      partnerRevealed: boolean;
+      partnerIdentity?: RevealedIdentityDTO;
+    }
   | { type: 'error'; code: string; message: string }
   | { type: 'pong' };
+
+export const AnonPreferences = ['WOMAN', 'MAN', 'ANYONE'] as const;
+export type AnonPreference = (typeof AnonPreferences)[number];
+
+export const ANON_CHAT_RETENTION_DAYS = 7;
+
+export interface AnonMessageDTO {
+  id: string;
+  sessionId: string;
+  from: 'ME' | 'PARTNER';
+  body: string;
+  sentAt: string;
+}
+
+export interface RevealedIdentityDTO {
+  userId: string;
+  name: string;
+  campusName: string;
+}
+
+export interface AnonStatusDTO {
+  status: 'IDLE' | 'WAITING' | 'MATCHED';
+  preference?: AnonPreference;
+  sessionId?: string;
+  myRevealed?: boolean;
+  partnerRevealed?: boolean;
+  partnerIdentity?: RevealedIdentityDTO | null;
+  messages?: AnonMessageDTO[];
+}

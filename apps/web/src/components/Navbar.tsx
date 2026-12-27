@@ -36,6 +36,7 @@ export function Navbar() {
                 <Link href="/home" className={linkClass('/home')}>Home</Link>
                 <Link href="/friends" className={linkClass('/friends')}>Friends</Link>
                 <Link href="/chat" className={linkClass('/chat')}>Chat</Link>
+                <Link href="/anonymous" className={linkClass('/anonymous')}>Anonymous</Link>
                 <Link href="/search" className={linkClass('/search')}>People</Link>
                 <Link href="/profile" className={linkClass('/profile')}>Profile</Link>
                 <Link href="/safety" className={linkClass('/safety')}>Safety</Link>

@@ -7,6 +7,8 @@ import {
 } from '../src/lib/crypto';
 import { isAtLeastMinimumAge, parseIsoDateOnly } from '../src/lib/age';
 import { filterProfileForViewer } from '../src/lib/profile-visibility';
+import { filterAnonymousText } from '../src/lib/anon-filter';
+import { preferencesFit } from '../src/lib/anon-match';
 
 describe('crypto OTP helpers', () => {
   it('generates 6-digit codes and verifies via HMAC timing-safe compare', () => {
@@ -64,5 +66,26 @@ describe('profile visibility filtering (PRO-2, NFR-3)', () => {
     expect(view.bio).toBe('Hello');
     expect(view.phone).toBeUndefined();
     expect(view.socialLinks).toBeUndefined();
+  });
+});
+
+describe('anonymous chat filters & matching (ANO-2, ANO-5)', () => {
+  it('masks phone numbers and abusive words while keeping normal text', () => {
+    const res = filterAnonymousText('Hey call me at +91 98765-43210 you idiot!');
+    expect(res.filtered).toBe(true);
+    expect(res.text).toContain('[phone removed]');
+    expect(res.text).not.toContain('98765');
+    expect(res.text.toLowerCase()).not.toContain('idiot');
+
+    const clean = filterAnonymousText('See you at the library around 5 pm');
+    expect(clean.filtered).toBe(false);
+    expect(clean.text).toBe('See you at the library around 5 pm');
+  });
+
+  it('matches only when both users preferences fit', () => {
+    expect(preferencesFit('WOMAN', 'MAN', 'MAN', 'WOMAN')).toBe(true);
+    expect(preferencesFit('WOMAN', 'MAN', 'MAN', 'MAN')).toBe(false);
+    expect(preferencesFit(null, 'ANYONE', 'WOMAN', 'ANYONE')).toBe(true);
+    expect(preferencesFit(null, 'ANYONE', 'WOMAN', 'MAN')).toBe(false);
   });
 });
