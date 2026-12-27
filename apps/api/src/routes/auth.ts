@@ -42,6 +42,7 @@ export function formatOwnProfile(user: {
   email: string;
   role: OwnProfileDTO['role'];
   status: OwnProfileDTO['status'];
+  emailNotificationsEnabled: boolean;
   createdAt: Date;
   updatedAt: Date;
   campus: { id: string; name: string; city: string; emailDomain: string };
@@ -78,6 +79,7 @@ export function formatOwnProfile(user: {
     gender: p?.gender ?? null,
     isSearchable: p?.isSearchable ?? true,
     visibleFields: (p?.visibleFields ?? []) as ProfileFieldName[],
+    emailNotificationsEnabled: user.emailNotificationsEnabled,
     createdAt: user.createdAt.toISOString(),
     updatedAt: (p?.updatedAt ?? user.updatedAt).toISOString(),
   };

@@ -58,6 +58,18 @@ export default function HomePage() {
             Opt-in filtered matching, hidden identities until mutual reveal, and one-tap safety controls.
           </p>
         </Link>
+        <Link href="/crushes" className="card transition hover:border-[#c83e59]/50">
+          <h2 className="font-semibold">Secret crush</h2>
+          <p className="mt-1 text-sm text-[#5d5b63]">
+            Keep up to 5 private crushes. Revealed only when both students pick each other.
+          </p>
+        </Link>
+        <Link href="/notifications" className="card transition hover:border-[#c83e59]/50">
+          <h2 className="font-semibold">Notifications</h2>
+          <p className="mt-1 text-sm text-[#5d5b63]">
+            Friend requests, new messages, and mutual crush matches in one place.
+          </p>
+        </Link>
         <Link href="/search" className="card transition hover:border-[#c83e59]/50">
           <h2 className="font-semibold">Find students</h2>
           <p className="mt-1 text-sm text-[#5d5b63]">
@@ -70,20 +82,13 @@ export default function HomePage() {
             Manage blocked accounts and find our grievance contact.
           </p>
         </Link>
-        {user.role === 'ADMIN' ? (
+        {user.role === 'ADMIN' && (
           <Link href="/admin" className="card border-[#f2d0d7] bg-[#fdf2f4]/60 transition hover:border-[#c83e59]">
             <h2 className="font-semibold text-[#a93048]">Admin console</h2>
             <p className="mt-1 text-sm text-[#5d5b63]">
               Review reports, moderate users, approve campus domains, and inspect audit logs.
             </p>
           </Link>
-        ) : (
-          <div className="card bg-[#f6f3ef]">
-            <h2 className="font-semibold text-[#4a4850]">Coming next (M5)</h2>
-            <p className="mt-1 text-sm text-[#5d5b63]">
-              Secret crush matching and closed beta readiness.
-            </p>
-          </div>
         )}
       </div>
     </div>

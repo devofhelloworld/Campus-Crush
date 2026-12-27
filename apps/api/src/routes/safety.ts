@@ -77,6 +77,22 @@ export function createSafetyRouter(db: PrismaClient, requireAuth: RequestHandler
             ],
           },
         }),
+        db.crush.deleteMany({
+          where: {
+            OR: [
+              { fromId: blockerId, toId: targetId },
+              { fromId: targetId, toId: blockerId },
+            ],
+          },
+        }),
+        db.match.deleteMany({
+          where: {
+            OR: [
+              { userAId: blockerId, userBId: targetId },
+              { userAId: targetId, userBId: blockerId },
+            ],
+          },
+        }),
       ]);
 
       res.status(201).json({ message: 'User blocked.' });

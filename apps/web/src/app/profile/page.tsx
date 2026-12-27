@@ -38,6 +38,7 @@ export default function ProfilePage() {
   const [linkedin, setLinkedin] = useState('');
   const [github, setGithub] = useState('');
   const [isSearchable, setIsSearchable] = useState(true);
+  const [emailNotificationsEnabled, setEmailNotificationsEnabled] = useState(true);
   const [visibleFields, setVisibleFields] = useState<ProfileFieldName[]>([]);
   const [deleteText, setDeleteText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -60,6 +61,7 @@ export default function ProfilePage() {
       setLinkedin(user.socialLinks?.linkedin || '');
       setGithub(user.socialLinks?.github || '');
       setIsSearchable(user.isSearchable);
+      setEmailNotificationsEnabled(user.emailNotificationsEnabled);
       setVisibleFields(user.visibleFields);
     }
   }, [loading, user, router]);
@@ -96,6 +98,7 @@ export default function ProfilePage() {
             ...(github.trim() ? { github: github.trim() } : {}),
           },
           isSearchable,
+          emailNotificationsEnabled,
           visibleFields,
         }),
       });
@@ -212,6 +215,14 @@ export default function ProfilePage() {
           <label className="mt-4 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={isSearchable} onChange={(e) => setIsSearchable(e.target.checked)} />
             <span>Allow my profile to appear in campus search</span>
+          </label>
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={emailNotificationsEnabled}
+              onChange={(e) => setEmailNotificationsEnabled(e.target.checked)}
+            />
+            <span>Email notifications for matches (security emails are always sent)</span>
           </label>
         </div>
 

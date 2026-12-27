@@ -61,6 +61,7 @@ export default function ChatPage() {
       return merged;
     });
     await api(`/api/chat/sessions/${sessionId}/read`, { method: 'POST' }).catch(() => {});
+    window.dispatchEvent(new Event('notifications-changed'));
   }, []);
 
   const openConversation = useCallback(

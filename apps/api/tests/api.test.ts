@@ -26,6 +26,8 @@ function createFakeDb() {
   const chatSessions: any[] = [];
   const messages: any[] = [];
   const notifications: any[] = [];
+  const crushes: any[] = [];
+  const matches: any[] = [];
   const reports: any[] = [];
   const warnings: any[] = [];
   const auditLogs: any[] = [];
@@ -382,15 +384,74 @@ function createFakeDb() {
         return n;
       },
       findMany: async ({ where }: any) =>
-        notifications.filter(
-          (n) =>
-            n.userId === where.userId &&
-            n.type === where.type &&
-            (where.readAt === null ? n.readAt === null : true)
-        ),
+        notifications
+          .filter(
+            (n) =>
+              n.userId === where.userId &&
+              (!where.type || n.type === where.type) &&
+              (where.readAt === null ? n.readAt === null : true)
+          )
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
       updateMany: async ({ where, data }: any) => {
         for (const n of notifications) {
-          if (where.id.in.includes(n.id)) Object.assign(n, data);
+          const matchIds = !where.id?.in || where.id.in.includes(n.id);
+          const matchUser = !where.userId || n.userId === where.userId;
+          const matchRead = where.readAt === undefined || (where.readAt === null && n.readAt === null);
+          if (matchIds && matchUser && matchRead) Object.assign(n, data);
+        }
+      },
+    },
+    crush: {
+      findUnique: async ({ where }: any) =>
+        crushes.find((c) => c.fromId === where.fromId_toId.fromId && c.toId === where.fromId_toId.toId) || null,
+      findMany: async ({ where }: any) =>
+        crushes
+          .filter((c) => c.fromId === where.fromId)
+          .map((c) => ({ ...c, to: attachUser(users.find((u) => u.id === c.toId)) })),
+      count: async ({ where }: any) => crushes.filter((c) => c.fromId === where.fromId).length,
+      create: async ({ data }: any) => {
+        const c = { id: id('cr'), createdAt: new Date(), ...data };
+        crushes.push(c);
+        return c;
+      },
+      delete: async ({ where }: any) => {
+        const i = crushes.findIndex((c) => c.id === where.id);
+        if (i >= 0) crushes.splice(i, 1);
+      },
+      deleteMany: async ({ where }: any) => {
+        for (let i = crushes.length - 1; i >= 0; i--) {
+          if (where.OR.some((c: any) => crushes[i].fromId === c.fromId && crushes[i].toId === c.toId)) {
+            crushes.splice(i, 1);
+          }
+        }
+      },
+    },
+    match: {
+      findUnique: async ({ where }: any) =>
+        matches.find((m) => m.userAId === where.userAId_userBId.userAId && m.userBId === where.userAId_userBId.userBId) || null,
+      findMany: async ({ where }: any) =>
+        matches
+          .filter((m) => where.OR.some((c: any) => m.userAId === c.userAId || m.userBId === c.userBId))
+          .map((m) => ({
+            ...m,
+            userA: attachUser(users.find((u) => u.id === m.userAId)),
+            userB: attachUser(users.find((u) => u.id === m.userBId)),
+          })),
+      create: async ({ data }: any) => {
+        if (matches.some((m) => m.userAId === data.userAId && m.userBId === data.userBId)) {
+          const err: any = new Error('Unique constraint');
+          err.code = 'P2002';
+          throw err;
+        }
+        const m = { id: id('mat'), createdAt: new Date(), ...data };
+        matches.push(m);
+        return m;
+      },
+      deleteMany: async ({ where }: any) => {
+        for (let i = matches.length - 1; i >= 0; i--) {
+          if (where.OR.some((c: any) => matches[i].userAId === c.userAId && matches[i].userBId === c.userBId)) {
+            matches.splice(i, 1);
+          }
         }
       },
     },
@@ -425,7 +486,7 @@ function createFakeDb() {
     },
   };
 
-  return { db: db as PrismaClient, state: { users, profiles, otps, sessions, reports, auditLogs, blocks } };
+  return { db: db as PrismaClient, state: { users, profiles, otps, sessions, reports, auditLogs, blocks, matches, crushes, notifications } };
 }
 
 describe('Campus Crush M1 API', () => {
@@ -790,5 +851,73 @@ describe('Campus Crush M1 API', () => {
     await w.agent.post('/api/anonymous/join').send({ preference: 'ANYONE' });
     const retryM = await m.agent.post('/api/anonymous/join').send({ preference: 'ANYONE' });
     expect(retryM.body.status).toBe('WAITING');
+  });
+
+  it('enforces secret crush max 5, creates exactly one match concurrently, respects email opt-out, and notifies both (M5)', async () => {
+    const noticeEmails: string[] = [];
+    const fake = createFakeDb();
+    const localOtps = new Map<string, string>();
+    const localApp = createApp({
+      db: fake.db,
+      emailService: {
+        sendOtp: async (to, code) => { localOtps.set(to, code); },
+        sendSecurityNotice: async (to) => { noticeEmails.push(to); },
+      },
+      enableRateLimits: true,
+    });
+
+    const mkUser = async (email: string, name: string) => {
+      await request(localApp).post('/api/auth/signup/request-code').send({
+        email, name, dateOfBirth: '2003-01-01', acceptTerms: true, acceptPrivacy: true,
+      });
+      const agent = request.agent(localApp);
+      const v = await agent.post('/api/auth/verify-code').send({
+        email, purpose: 'SIGNUP', code: localOtps.get(email)!,
+      });
+      return { agent, id: v.body.user.userId as string };
+    };
+
+    const a = await mkUser('ca@nitp.ac.in', 'Aarav');
+    const b = await mkUser('cb@nitp.ac.in', 'Bhavna');
+
+    // B turns off email notifications (NOT-2)
+    await b.agent.patch('/api/profile/me').send({ emailNotificationsEnabled: false });
+
+    // Simultaneous mutual choices create EXACTLY ONE match (CRU-3)
+    const [resA, resB] = await Promise.all([
+      a.agent.post('/api/crushes').send({ toUserId: b.id }),
+      b.agent.post('/api/crushes').send({ toUserId: a.id }),
+    ]);
+    expect([resA.status, resB.status]).toEqual([201, 201]);
+    expect(fake.state.matches).toHaveLength(1);
+
+    // Only A receives email (B opted out); both get in-app MUTUAL_CRUSH notifications (NOT-1, NOT-2)
+    expect(noticeEmails).toEqual(['ca@nitp.ac.in']);
+    const notifA = await a.agent.get('/api/notifications');
+    const notifB = await b.agent.get('/api/notifications');
+    expect(notifA.body.notifications.some((n: any) => n.type === 'MUTUAL_CRUSH')).toBe(true);
+    expect(notifB.body.notifications.some((n: any) => n.type === 'MUTUAL_CRUSH')).toBe(true);
+
+    // Mark all read clears unread count
+    await a.agent.post('/api/notifications/read-all');
+    expect((await a.agent.get('/api/notifications')).body.unreadCount).toBe(0);
+
+    // One-sided crush stays invisible to the target (CRU-1, CRU-2)
+    const c = await mkUser('cc@nitp.ac.in', 'Chirag');
+    await a.agent.post('/api/crushes').send({ toUserId: c.id });
+    expect((await c.agent.get('/api/crushes')).body.crushes).toHaveLength(0);
+    expect((await c.agent.get('/api/crushes')).body.matches).toHaveLength(0);
+
+    // 24h edit limit blocks probing beyond 5 changes (CRU-4)
+    const extra = await mkUser('cd@nitp.ac.in', 'Diya');
+    const extra2 = await mkUser('ce@nitp.ac.in', 'Esha');
+    const extra3 = await mkUser('cf@nitp.ac.in', 'Farhan');
+    const extra4 = await mkUser('cg@nitp.ac.in', 'Gaurav');
+    await a.agent.post('/api/crushes').send({ toUserId: extra.id });
+    await a.agent.post('/api/crushes').send({ toUserId: extra2.id });
+    await a.agent.post('/api/crushes').send({ toUserId: extra3.id });
+    const sixth = await a.agent.post('/api/crushes').send({ toUserId: extra4.id });
+    // Either MAX_CRUSHES (5) or CRUSH_RATE_LIMITED (5/24h) blocks the 6th add
+    expect([400, 429]).toContain(sixth.status);
   });
 });

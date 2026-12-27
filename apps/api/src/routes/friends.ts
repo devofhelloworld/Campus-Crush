@@ -140,6 +140,16 @@ export function createFriendsRouter(db: PrismaClient, requireAuth: RequestHandle
         select: { id: true, status: true, createdAt: true },
       });
 
+      await db.notification
+        .create({
+          data: {
+            userId: receiverId,
+            type: 'FRIEND_REQUEST',
+            payload: { requestId: request.id, fromUserId: me.id },
+          },
+        })
+        .catch(() => {});
+
       res.status(201).json({ request });
     })
   );

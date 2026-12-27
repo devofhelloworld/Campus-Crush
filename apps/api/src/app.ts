@@ -16,6 +16,8 @@ import { createUsersRouter } from './routes/users';
 import { createFriendsRouter } from './routes/friends';
 import { createChatRouter } from './routes/chat';
 import { createAnonymousRouter } from './routes/anonymous';
+import { createCrushesRouter } from './routes/crushes';
+import { createNotificationsRouter } from './routes/notifications';
 import { createSafetyRouter } from './routes/safety';
 import type { ChatHub } from './ws';
 import { createAdminRouter } from './routes/admin';
@@ -57,6 +59,8 @@ export function createApp({
   app.use('/api', createFriendsRouter(db, requireAuth));
   app.use('/api', createChatRouter(db, requireAuth, chatHub));
   app.use('/api', createAnonymousRouter(db, requireAuth, chatHub, enableRateLimits));
+  app.use('/api', createCrushesRouter(db, emailService, requireAuth, enableRateLimits));
+  app.use('/api', createNotificationsRouter(db, requireAuth));
   app.use('/api', createSafetyRouter(db, requireAuth));
   app.use('/api', createAdminRouter(db, emailService, requireAdmin));
 

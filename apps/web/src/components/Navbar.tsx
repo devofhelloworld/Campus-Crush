@@ -1,13 +1,44 @@
 'use client';
 
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { api } from '@/lib/api';
 import { useAuth } from './AuthProvider';
 
 export function Navbar() {
   const { user, loading, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const [hasUnread, setHasUnread] = useState(false);
+
+  const checkUnread = useCallback(async () => {
+    if (!user) {
+      setHasUnread(false);
+      return;
+    }
+    try {
+      const res = await api<{ unreadCount: number }>('/api/notifications');
+      setHasUnread(res.unreadCount > 0);
+    } catch {
+      // Ignore transient errors in nav indicator.
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void checkUnread();
+  }, [checkUnread, pathname]);
+
+  useEffect(() => {
+    if (!user) return;
+    const onChange = () => void checkUnread();
+    window.addEventListener('notifications-changed', onChange);
+    const interval = setInterval(onChange, 30_000);
+    return () => {
+      window.removeEventListener('notifications-changed', onChange);
+      clearInterval(interval);
+    };
+  }, [user, checkUnread]);
 
   const linkClass = (href: string) =>
     `whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm transition ${
@@ -37,6 +68,16 @@ export function Navbar() {
                 <Link href="/friends" className={linkClass('/friends')}>Friends</Link>
                 <Link href="/chat" className={linkClass('/chat')}>Chat</Link>
                 <Link href="/anonymous" className={linkClass('/anonymous')}>Anonymous</Link>
+                <Link href="/crushes" className={linkClass('/crushes')}>Crushes</Link>
+                <Link href="/notifications" className={`${linkClass('/notifications')} relative inline-flex items-center gap-1`}>
+                  Alerts
+                  {hasUnread && (
+                    <span
+                      aria-label="Unread alerts"
+                      className="h-2 w-2 rounded-full bg-red-500"
+                    />
+                  )}
+                </Link>
                 <Link href="/search" className={linkClass('/search')}>People</Link>
                 <Link href="/profile" className={linkClass('/profile')}>Profile</Link>
                 <Link href="/safety" className={linkClass('/safety')}>Safety</Link>

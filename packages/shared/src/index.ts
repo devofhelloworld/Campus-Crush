@@ -118,6 +118,7 @@ export interface OwnProfileDTO {
   gender: GenderOption | null;
   isSearchable: boolean;
   visibleFields: ProfileFieldName[];
+  emailNotificationsEnabled: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -213,4 +214,30 @@ export interface AnonStatusDTO {
   partnerRevealed?: boolean;
   partnerIdentity?: RevealedIdentityDTO | null;
   messages?: AnonMessageDTO[];
+}
+
+export const MAX_CRUSHES = 5;
+export const CRUSH_CHANGES_PER_DAY = 5;
+
+export interface CrushEntryDTO {
+  userId: string;
+  name: string;
+  campusName: string;
+  createdAt: string;
+}
+
+export interface CrushMatchDTO {
+  id: string;
+  userId: string;
+  name: string;
+  campusName: string;
+  createdAt: string;
+}
+
+export interface NotificationDTO {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  readAt: string | null;
+  createdAt: string;
 }

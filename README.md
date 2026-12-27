@@ -1,4 +1,4 @@
-# Campus Crush (Milestone M1)
+# Campus Crush (v1.0 — M1–M5 Complete)
 
 Privacy-first social platform for verified college students (18+). Built from [`docs/SRS.md`](docs/SRS.md) as a TypeScript monorepo.
 
@@ -6,46 +6,40 @@ Privacy-first social platform for verified college students (18+). Built from [`
 
 ## Structure
 
-- `apps/api` — Express + TypeScript + Prisma + PostgreSQL (+ `ws` scaffolded for M3/M4)
+- `apps/api` — Express + TypeScript + Prisma + PostgreSQL + WebSockets (`ws`)
 - `apps/web` — Next.js App Router + Tailwind CSS (responsive down to 360px)
-- `packages/shared` — Shared types, enums, and constants
+- `packages/shared` — Shared types, presets, enums, and constants
 - `docs/SRS.md` — Software Requirements Specification v1.0
 
-## What M1 Includes
+## Completed Milestones
 
-- **Auth & Accounts (`AUTH-1`–`AUTH-7`)**: Approved campus domain check, 6-digit hashed OTP (10 min expiry, 5-attempt lockout, rate limited), non-editable campus assignment, 18+ age check, consent capture before account creation, passwordless email OTP login/reset, and full account deletion.
-- **Profiles (`PRO-1`–`PRO-3`)**: Name required; all other fields optional and hidden by default; server-enforced visibility and search opt-out.
-- **Safety (`SAF-1`, `SAF-2`, `SAF-5`, `SAF-6`)**: Bidirectional blocking, profile reporting with urgent SLA tagging, and published draft Terms, Privacy Notice, and Grievance Contact.
-- **Admin (`SAF-3`, `SAF-4`)**: Report queue (urgent first), user warn/suspend/reactivate (revoking sessions immediately), campus domain approval, and immutable audit log.
+- **M1 — Auth, Profiles, Safety & Admin**: Approved campus domain check, hashed 10-min OTP with lockout and rate limits, 18+ DOB check, consent capture, passwordless login/reset, account deletion, default-hidden profiles with search opt-out, bidirectional blocking, urgent reporting (24h SLA), admin moderation console, campus domain approval, and immutable audit log.
+- **M2 — Friends & Per-Friend Sharing**: Send/accept/decline/cancel/remove requests, restrictive `ACQUAINTANCE` default (`[]`), independent presets (`ACQUAINTANCE`, `FRIEND`, `CLOSE_FRIEND`) and custom field toggles, preview-as-friend, friend profile page (`/users/[userId]`), and immediate server-side revocation on unfriend or block.
+- **M3 — Real-Time Friend Chat**: Canonical friend sessions, cookie-authenticated WebSockets with `Origin` check, ordered delivery, exponential-backoff reconnect with `?after=` catch-up, unread counts, and one-tap message reporting.
+- **M4 — Anonymous Chat with Filters**: Opt-in mutual-preference matching (`WOMAN`/`MAN`/`ANYONE`), strict identity hiding until mutual reveal, phone number & abusive word filtering, moderation disclosure, one-tap leave/block/report (never rematched), legal-hold retention, audited admin chat-log access, and purge endpoint.
+- **M5 — Secret Crush & Notifications**: Up to 5 private crushes, concurrency-safe single match creation on canonical `(userAId, userBId)` pair, 5-changes/24h anti-probing limit, unified notifications inbox (`/notifications`), and optional email notification opt-out (security emails always sent).
 
 ## Quick Start
 
 1. Copy environment variables:
    ```bash
-   cp .env.example .env
-   cp .env.example apps/api/.env
+   cp .env.example .env && cp .env.example apps/api/.env
    ```
-2. Start PostgreSQL:
+2. Start PostgreSQL (via Docker Desktop):
    ```bash
    docker compose up -d
    ```
-3. Install dependencies and build shared types:
+3. Install dependencies, generate Prisma client, push schema, and seed:
    ```bash
    npm install
    npm run build --workspace=@campus-crush/shared
+   npm run db:generate && npm run db:push && npm run db:seed
    ```
-4. Push schema and seed NIT Patna (`nitp.ac.in`) + initial admin (`admin@nitp.ac.in`):
+4. Start API (`:4000`) and Web (`:3000`):
    ```bash
-   npm run db:generate
-   npm run db:push
-   npm run db:seed
+   npm run dev:api   # OTPs print to stdout as [EMAIL:CONSOLE]
+   npm run dev:web   # http://localhost:3000
    ```
-5. Run API (`:4000`) and Web (`:3000`):
-   ```bash
-   npm run dev:api
-   npm run dev:web
-   ```
-   In development, OTP codes print in the API terminal (`[EMAIL:CONSOLE]`).
 
 ## Commands
 
