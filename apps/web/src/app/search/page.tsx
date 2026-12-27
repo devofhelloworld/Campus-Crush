@@ -102,7 +102,9 @@ export default function SearchPage() {
           {results.map((student) => (
             <div key={student.userId} className="card flex flex-col justify-between gap-3">
               <div>
-                <h2 className="font-semibold">{student.name}</h2>
+                <Link href={`/users/${student.userId}`} className="font-semibold hover:underline">
+                  {student.name}
+                </Link>
                 <p className="text-xs text-[#5d5b63]">{student.campusName}</p>
                 {(student.branch || student.year) && (
                   <p className="mt-2 text-xs text-[#4a4850]">

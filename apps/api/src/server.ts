@@ -1,24 +1,20 @@
 import http from 'http';
-import { WebSocketServer } from 'ws';
 import { env } from './config/env';
 import { prisma } from './lib/prisma';
 import { createApp } from './app';
+import { createChatHub } from './ws';
 
-const app = createApp({ db: prisma });
+const chatHub = createChatHub(prisma);
+const app = createApp({ db: prisma, chatHub });
 const server = http.createServer(app);
-
-// WebSocket endpoint scaffolded cleanly for M3 (friend chat) & M4 (anonymous chat).
-const wss = new WebSocketServer({ server, path: '/ws' });
-wss.on('connection', (socket) => {
-  socket.close(1008, 'Real-time chat launches in M3.');
-});
+chatHub.attach(server);
 
 server.listen(env.port, () => {
-  console.log(`Campus Crush API listening on http://localhost:${env.port}`);
+  console.log(`Campus Crush API + WS listening on http://localhost:${env.port}`);
 });
 
 async function shutdown() {
-  wss.close();
+  chatHub.close();
   server.close();
   await prisma.$disconnect();
   process.exit(0);

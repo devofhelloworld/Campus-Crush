@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import http from 'http';
 import request from 'supertest';
+import { WebSocket } from 'ws';
 import type { PrismaClient } from '@prisma/client';
 import { createApp } from '../src/app';
+import { createChatHub } from '../src/ws';
 import type { EmailService } from '../src/lib/email';
 
 // Minimal in-memory fake covering the Prisma calls exercised by M1 routes.
@@ -20,6 +23,9 @@ function createFakeDb() {
   const blocks: any[] = [];
   const friendships: any[] = [];
   const sharingRules: any[] = [];
+  const chatSessions: any[] = [];
+  const messages: any[] = [];
+  const notifications: any[] = [];
   const reports: any[] = [];
   const warnings: any[] = [];
   const auditLogs: any[] = [];
@@ -283,6 +289,62 @@ function createFakeDb() {
         }
       },
     },
+    chatSession: {
+      findUnique: async ({ where }: any) => chatSessions.find((s) => s.id === where.id) || null,
+      findFirst: async ({ where }: any) =>
+        chatSessions.find(
+          (s) => s.type === where.type && s.userAId === where.userAId && s.userBId === where.userBId
+        ) || null,
+      findMany: async ({ where }: any) =>
+        chatSessions
+          .filter(
+            (s) =>
+              s.type === where.type &&
+              where.OR.some((c: any) => s.userAId === c.userAId || s.userBId === c.userBId)
+          )
+          .map((s) => ({
+            ...s,
+            messages: messages
+              .filter((m) => m.sessionId === s.id)
+              .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || b.id.localeCompare(a.id))
+              .slice(0, 1),
+          })),
+      create: async ({ data }: any) => {
+        const s = { id: id('cs'), startedAt: new Date(), endedAt: null, ...data };
+        chatSessions.push(s);
+        return s;
+      },
+    },
+    message: {
+      create: async ({ data }: any) => {
+        const m = { id: id('msg'), sentAt: new Date(), ...data };
+        messages.push(m);
+        return m;
+      },
+      findMany: async ({ where }: any) =>
+        messages
+          .filter((m) => m.sessionId === where.sessionId && (!where.sentAt?.gte || m.sentAt >= where.sentAt.gte))
+          .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime() || a.id.localeCompare(b.id)),
+    },
+    notification: {
+      create: async ({ data }: any) => {
+        const n = { id: id('ntf'), readAt: null, createdAt: new Date(), ...data };
+        notifications.push(n);
+        return n;
+      },
+      findMany: async ({ where }: any) =>
+        notifications.filter(
+          (n) =>
+            n.userId === where.userId &&
+            n.type === where.type &&
+            (where.readAt === null ? n.readAt === null : true)
+        ),
+      updateMany: async ({ where, data }: any) => {
+        for (const n of notifications) {
+          if (where.id.in.includes(n.id)) Object.assign(n, data);
+        }
+      },
+    },
     report: {
       create: async ({ data }: any) => {
         const r = { id: id('rep'), status: 'OPEN', resolutionNote: null, resolvedById: null, resolvedAt: null, createdAt: new Date(), updatedAt: new Date(), ...data };
@@ -319,12 +381,14 @@ function createFakeDb() {
 
 describe('Campus Crush M1 API', () => {
   let app: ReturnType<typeof createApp>;
+  let fakeDb: PrismaClient;
   let sentOtps: Map<string, string>;
   let state: ReturnType<typeof createFakeDb>['state'];
 
   beforeEach(() => {
     sentOtps = new Map();
     const fake = createFakeDb();
+    fakeDb = fake.db;
     state = fake.state;
     const emailService: EmailService = {
       sendOtp: async (to, code) => { sentOtps.set(to, code); },
@@ -346,7 +410,10 @@ describe('Campus Crush M1 API', () => {
     const agent = request.agent(app);
     const verRes = await agent.post('/api/auth/verify-code').send({ email, purpose: 'SIGNUP', code });
     expect(verRes.status).toBe(201);
-    return { agent, user: verRes.body.user };
+    const cookie = ((verRes.headers['set-cookie'] as string[] | undefined) ?? [])
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    return { agent, user: verRes.body.user, cookie };
   }
 
   it('rejects non-campus, unapproved domain, underage, and missing consent signups', async () => {
@@ -525,5 +592,92 @@ describe('Campus Crush M1 API', () => {
     expect((await a.agent.get('/api/friends')).body.friends).toHaveLength(0);
     expect((await b.agent.get('/api/friends')).body.friends).toHaveLength(0);
     expect((await a.agent.post('/api/friends/requests').send({ receiverId: b.user.userId })).status).toBe(404);
+  });
+
+  it('delivers friend messages in real time over WebSocket, ordered, with unread counts and reconnect catch-up (M3)', async () => {
+    const a = await signup('ws1@nitp.ac.in', 'Aarav');
+    const b = await signup('ws2@nitp.ac.in', 'Bhavna');
+    const c = await signup('ws3@nitp.ac.in', 'Outsider');
+
+    // Non-friend cannot start a chat session
+    expect((await a.agent.post(`/api/chat/friends/${c.user.userId}/session`)).status).toBe(403);
+
+    const reqAB = await a.agent.post('/api/friends/requests').send({ receiverId: b.user.userId });
+    await b.agent.post(`/api/friends/requests/${reqAB.body.request.id}/accept`);
+
+    const s1 = await a.agent.post(`/api/chat/friends/${b.user.userId}/session`);
+    const s2 = await b.agent.post(`/api/chat/friends/${a.user.userId}/session`);
+    expect(s1.body.sessionId).toBe(s2.body.sessionId);
+    const sessionId = s1.body.sessionId;
+
+    // Outsider cannot read messages
+    expect((await c.agent.get(`/api/chat/sessions/${sessionId}/messages`)).status).toBe(403);
+
+    // Mount HTTP + WS server for real-time test
+    const chatHub = createChatHub(fakeDb);
+    const liveApp = createApp({
+      db: fakeDb,
+      chatHub,
+      emailService: { sendOtp: async () => {}, sendSecurityNotice: async () => {} },
+      enableRateLimits: false,
+    });
+    const server = http.createServer(liveApp);
+    chatHub.attach(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+
+    const wsB = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Cookie: b.cookie } });
+    const receivedByB: any[] = [];
+    await new Promise<void>((resolve) => {
+      wsB.on('message', (raw) => {
+        const evt = JSON.parse(raw.toString());
+        if (evt.type === 'connected') resolve();
+        if (evt.type === 'message') receivedByB.push(evt.message);
+      });
+    });
+
+    const wsA = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Cookie: a.cookie } });
+    await new Promise<void>((resolve) => {
+      wsA.on('message', (raw) => {
+        if (JSON.parse(raw.toString()).type === 'connected') resolve();
+      });
+    });
+
+    const gotTwo = new Promise<void>((resolve) => {
+      const check = () => {
+        if (receivedByB.length === 2) resolve();
+        else setTimeout(check, 10);
+      };
+      check();
+    });
+
+    wsA.send(JSON.stringify({ type: 'send_message', sessionId, body: 'First message' }));
+    wsA.send(JSON.stringify({ type: 'send_message', sessionId, body: 'Second message' }));
+    await gotTwo;
+
+    expect(receivedByB.map((m) => m.body)).toEqual(['First message', 'Second message']);
+
+    // Unread notification count works (NOT-1)
+    const convs = await b.agent.get('/api/chat/friends');
+    expect(convs.body.conversations[0].unreadCount).toBe(2);
+
+    // Reconnect catch-up with ?after= cursor returns messages >= timestamp (MSG-1)
+    const catchUp = await b.agent.get(`/api/chat/sessions/${sessionId}/messages?after=${encodeURIComponent(receivedByB[0].sentAt)}`);
+    expect(catchUp.body.messages.length).toBeGreaterThanOrEqual(2);
+
+    // Marking read clears unread badge
+    await b.agent.post(`/api/chat/sessions/${sessionId}/read`);
+    const convsAfterRead = await b.agent.get('/api/chat/friends');
+    expect(convsAfterRead.body.conversations[0].unreadCount).toBe(0);
+
+    // Blocking immediately stops further message history access & sending
+    await a.agent.post('/api/safety/blocks').send({ userId: b.user.userId });
+    expect((await b.agent.get(`/api/chat/sessions/${sessionId}/messages`)).status).toBe(403);
+    expect((await a.agent.post(`/api/chat/sessions/${sessionId}/messages`).send({ body: 'Nope' })).status).toBe(403);
+
+    wsA.close();
+    wsB.close();
+    chatHub.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 });

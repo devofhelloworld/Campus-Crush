@@ -146,3 +146,32 @@ export interface ApiErrorResponse {
     details?: unknown;
   };
 }
+
+export const MESSAGE_MAX_LENGTH = 2000;
+
+export interface ChatMessageDTO {
+  id: string;
+  sessionId: string;
+  senderId: string;
+  body: string;
+  sentAt: string;
+}
+
+export interface FriendConversationDTO {
+  friendUserId: string;
+  name: string;
+  campusName: string;
+  sessionId: string | null;
+  lastMessage: ChatMessageDTO | null;
+  unreadCount: number;
+}
+
+export type WsClientEvent =
+  | { type: 'send_message'; sessionId: string; body: string; clientId?: string }
+  | { type: 'ping' };
+
+export type WsServerEvent =
+  | { type: 'connected'; userId: string }
+  | { type: 'message'; message: ChatMessageDTO; clientId?: string }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'pong' };

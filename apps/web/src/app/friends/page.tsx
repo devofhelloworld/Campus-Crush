@@ -177,6 +177,8 @@ export default function FriendsPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    <Link href={`/users/${f.userId}`} className="btn-secondary py-1.5 text-xs">View profile</Link>
+                    <Link href="/chat" className="btn-primary py-1.5 text-xs">Chat</Link>
                     <button onClick={() => setExpandedId(isOpen ? null : f.userId)} className="btn-secondary py-1.5 text-xs">
                       {isOpen ? 'Close' : 'Manage sharing'}
                     </button>
