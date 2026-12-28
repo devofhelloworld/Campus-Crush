@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 import { env } from '../config/env';
 import type { OtpPurpose } from '@campus-crush/shared';
 import { OTP_TTL_MINUTES } from '@campus-crush/shared';
@@ -28,7 +28,7 @@ export class ConsoleEmailService implements EmailService {
 }
 
 export class SmtpEmailService implements EmailService {
-  private transporter: nodemailer.Transporter;
+  private transporter: Transporter;
 
   constructor() {
     this.transporter = nodemailer.createTransport({
