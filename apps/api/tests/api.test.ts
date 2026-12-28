@@ -920,4 +920,42 @@ describe('Campus Crush M1 API', () => {
     // Either MAX_CRUSHES (5) or CRUSH_RATE_LIMITED (5/24h) blocks the 6th add
     expect([400, 429]).toContain(sixth.status);
   });
+
+  it('authenticates WebSockets with a single-use ws-ticket and rejects reuse', async () => {
+    const u = await signup('wst@nitp.ac.in', 'Ticket User');
+    const chatHub = createChatHub(fakeDb);
+    const liveApp = createApp({
+      db: fakeDb,
+      chatHub,
+      emailService: { sendOtp: async () => {}, sendSecurityNotice: async () => {} },
+      enableRateLimits: false,
+    });
+    const server = http.createServer(liveApp);
+    chatHub.attach(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+
+    const ticketRes = await request(liveApp)
+      .post('/api/auth/ws-ticket')
+      .set('Cookie', u.cookie);
+    expect(ticketRes.status).toBe(200);
+    const ticket = ticketRes.body.ticket as string;
+
+    // First connection with ticket succeeds
+    const ws1 = new WebSocket(`ws://127.0.0.1:${port}/ws?ticket=${encodeURIComponent(ticket)}`);
+    const connected = await new Promise<boolean>((resolve) => {
+      ws1.on('message', (raw) => resolve(JSON.parse(raw.toString()).type === 'connected'));
+      ws1.on('close', () => resolve(false));
+    });
+    expect(connected).toBe(true);
+    ws1.close();
+
+    // Reusing the same ticket fails with close code 4401
+    const ws2 = new WebSocket(`ws://127.0.0.1:${port}/ws?ticket=${encodeURIComponent(ticket)}`);
+    const closeCode = await new Promise<number>((resolve) => ws2.on('close', (code) => resolve(code)));
+    expect(closeCode).toBe(4401);
+
+    chatHub.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
 });

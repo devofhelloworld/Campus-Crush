@@ -15,11 +15,8 @@ import {
   type RevealedIdentityDTO,
   type WsServerEvent,
 } from '@campus-crush/shared';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, getWsUrl } from '@/lib/api';
 import { useAuth } from '@/components/AuthProvider';
-
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
-const WS_URL = API_BASE.replace(/^http/, 'ws') + '/ws';
 
 const PREF_LABELS: Record<AnonPreference, string> = {
   WOMAN: 'Women',
@@ -84,9 +81,25 @@ export default function AnonymousChatPage() {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
 
-    function connect() {
+    async function connect() {
       if (cancelled) return;
-      ws = new WebSocket(WS_URL);
+      let wsUrl: string;
+      try {
+        wsUrl = await getWsUrl();
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof Error && err.message.includes('NEXT_PUBLIC_WS_URL')) {
+            setError(err.message);
+            return;
+          }
+          timer = setTimeout(() => void connect(), Math.min(1000 * 2 ** attempt, 10_000));
+          attempt += 1;
+        }
+        return;
+      }
+      if (cancelled) return;
+
+      ws = new WebSocket(wsUrl);
       ws.onopen = () => {
         attempt = 0;
         void syncStatus();
@@ -124,11 +137,11 @@ export default function AnonymousChatPage() {
         if (cancelled) return;
         const delay = Math.min(1000 * 2 ** attempt, 10_000);
         attempt += 1;
-        timer = setTimeout(connect, delay);
+        timer = setTimeout(() => void connect(), delay);
       };
     }
 
-    connect();
+    void connect();
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);

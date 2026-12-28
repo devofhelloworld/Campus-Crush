@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { PrismaClient } from '@prisma/client';
@@ -18,13 +19,35 @@ function parseCookie(header: string | undefined, name: string): string | null {
 
 export interface ChatHub {
   attach(server: http.Server): void;
+  issueTicket(userId: string): string;
   sendToUsers(userIds: string[], event: WsServerEvent): void;
   close(): void;
 }
 
+const WS_TICKET_TTL_MS = 60_000;
+
 export function createChatHub(db: PrismaClient): ChatHub {
   const socketsByUser = new Map<string, Set<WebSocket>>();
+  const tickets = new Map<string, { userId: string; expiresAt: number }>();
   let wss: WebSocketServer | null = null;
+
+  function issueTicket(userId: string): string {
+    const now = Date.now();
+    for (const [key, entry] of tickets) {
+      if (entry.expiresAt <= now) tickets.delete(key);
+    }
+    const ticket = crypto.randomBytes(24).toString('base64url');
+    tickets.set(ticket, { userId, expiresAt: now + WS_TICKET_TTL_MS });
+    return ticket;
+  }
+
+  function consumeTicket(ticket: string | null): string | null {
+    if (!ticket) return null;
+    const entry = tickets.get(ticket);
+    if (!entry) return null;
+    tickets.delete(ticket);
+    return entry.expiresAt > Date.now() ? entry.userId : null;
+  }
 
   function addSocket(userId: string, ws: WebSocket) {
     let set = socketsByUser.get(userId);
@@ -81,29 +104,45 @@ export function createChatHub(db: PrismaClient): ChatHub {
         return;
       }
 
-      const token = parseCookie(req.headers.cookie, env.sessionCookieName);
-      if (!token) {
-        ws.close(4401, 'Unauthorized');
-        return;
+      // Authenticate via single-use ticket (cross-domain free deploys) or session cookie (same-site).
+      const reqUrl = new URL(req.url || '/ws', 'http://localhost');
+      const ticketUserId = consumeTicket(reqUrl.searchParams.get('ticket'));
+      let userId: string;
+
+      if (ticketUserId) {
+        const user = await db.user
+          .findUnique({ where: { id: ticketUserId }, select: { id: true, status: true } })
+          .catch(() => null);
+        if (!user || user.status === 'SUSPENDED') {
+          ws.close(4403, 'Account unavailable');
+          return;
+        }
+        userId = user.id;
+      } else {
+        const token = parseCookie(req.headers.cookie, env.sessionCookieName);
+        if (!token) {
+          ws.close(4401, 'Unauthorized');
+          return;
+        }
+
+        const session = await db.session
+          .findUnique({
+            where: { tokenHash: hashSessionToken(token) },
+            include: { user: { select: { id: true, status: true } } },
+          })
+          .catch(() => null);
+
+        if (!session || session.expiresAt.getTime() <= Date.now()) {
+          ws.close(4401, 'Session expired');
+          return;
+        }
+        if (session.user.status === 'SUSPENDED') {
+          ws.close(4403, 'Account suspended');
+          return;
+        }
+        userId = session.user.id;
       }
 
-      const session = await db.session
-        .findUnique({
-          where: { tokenHash: hashSessionToken(token) },
-          include: { user: { select: { id: true, status: true } } },
-        })
-        .catch(() => null);
-
-      if (!session || session.expiresAt.getTime() <= Date.now()) {
-        ws.close(4401, 'Session expired');
-        return;
-      }
-      if (session.user.status === 'SUSPENDED') {
-        ws.close(4403, 'Account suspended');
-        return;
-      }
-
-      const userId = session.user.id;
       addSocket(userId, ws);
       sendJson(ws, { type: 'connected', userId });
 
@@ -155,6 +194,7 @@ export function createChatHub(db: PrismaClient): ChatHub {
 
   return {
     attach,
+    issueTicket,
     sendToUsers,
     close: () => wss?.close(),
   };

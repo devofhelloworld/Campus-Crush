@@ -53,6 +53,13 @@ export function createApp({
   const { requireAuth, requireAdmin } = createAuthMiddleware(db);
 
   app.use('/api', createHealthRouter(db));
+  app.post('/api/auth/ws-ticket', requireAuth, (req, res) => {
+    if (!chatHub) {
+      res.status(503).json({ error: { code: 'WS_UNAVAILABLE', message: 'Real-time chat is unavailable.' } });
+      return;
+    }
+    res.json({ ticket: chatHub.issueTicket(req.authUser!.id) });
+  });
   app.use('/api', createAuthRouter(db, emailService, requireAuth, enableRateLimits));
   app.use('/api', createProfileRouter(db, requireAuth));
   app.use('/api', createUsersRouter(db, requireAuth));

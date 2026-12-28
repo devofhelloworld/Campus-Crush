@@ -28,3 +28,19 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return data as T;
 }
+
+/** Builds a WebSocket URL using a single-use ticket when NEXT_PUBLIC_WS_URL is configured (or relative proxy is used). */
+export async function getWsUrl(): Promise<string> {
+  const explicit = process.env.NEXT_PUBLIC_WS_URL?.trim().replace(/\/$/, '');
+  if (explicit) {
+    const { ticket } = await api<{ ticket: string }>('/api/auth/ws-ticket', { method: 'POST' });
+    const sep = explicit.includes('?') ? '&' : '?';
+    return `${explicit}${sep}ticket=${encodeURIComponent(ticket)}`;
+  }
+
+  if (API_BASE.startsWith('http')) {
+    return `${API_BASE.replace(/^http/, 'ws')}/ws`;
+  }
+
+  throw new Error('Set NEXT_PUBLIC_WS_URL on Vercel (e.g. wss://mutual-hf0d.onrender.com/ws) to enable live chat.');
+}
