@@ -57,9 +57,11 @@ export default function ChatPage() {
   const wsRef = useRef<WebSocket | null>(null);
   const activeThreadRef = useRef<ActiveThread | null>(null);
   const sessionRequestsRef = useRef(new Map<string, Promise<{ sessionId: string }>>());
+  const threadPanelRef = useRef<HTMLElement | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const followLatestRef = useRef(true);
   const scrollAnchorRef = useRef<{ element: Element; top: number } | null>(null);
+  const isConversationOpen = selected !== null;
 
   const mergeMessages = useCallback((thread: ActiveThread, incoming: ChatMessageDTO[]) => {
     if (thread.controller.signal.aborted || incoming.length === 0) return;
@@ -300,17 +302,60 @@ export default function ChatPage() {
     }
   }, [messages, nextBefore]);
 
-  // Toggle true full-screen mobile chat mode (hides top bar & bottom nav).
-  useEffect(() => {
-    if (selected) {
-      document.body.dataset.fullscreenChat = 'true';
-    } else {
-      delete document.body.dataset.fullscreenChat;
-    }
+  useLayoutEffect(() => {
+    const panel = threadPanelRef.current;
+    const list = messageListRef.current;
+    if (!isConversationOpen || !panel || !list) return;
+
+    document.body.dataset.fullscreenChat = 'true';
+    const viewport = window.visualViewport;
+    const mobile = window.matchMedia('(max-width: 767px)');
+    let viewportWidth = viewport?.width;
+    let fullViewportHeight = viewport?.height ?? 0;
+
+    const syncViewport = () => {
+      if (!viewport) return;
+      if (viewport.scale !== 1) {
+        panel.style.removeProperty('--chat-viewport-height');
+        panel.style.removeProperty('--chat-viewport-top');
+        panel.removeAttribute('data-keyboard-open');
+        return;
+      }
+
+      if (viewport.width !== viewportWidth) {
+        viewportWidth = viewport.width;
+        fullViewportHeight = viewport.height;
+      }
+      fullViewportHeight = Math.max(fullViewportHeight, viewport.height);
+
+      // Chrome can shrink both viewports, so also compare with the height before the keyboard opened.
+      const keyboardOpen = Math.max(fullViewportHeight, document.documentElement.clientHeight) - viewport.height > 100;
+      const wasAtBottom = mobile.matches && list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+      panel.style.setProperty('--chat-viewport-height', `${viewport.height}px`);
+      panel.style.setProperty('--chat-viewport-top', `${viewport.offsetTop}px`);
+      panel.toggleAttribute('data-keyboard-open', keyboardOpen);
+      if (wasAtBottom) list.scrollTop = list.scrollHeight;
+    };
+
+    syncViewport();
+    viewport?.addEventListener('resize', syncViewport);
+    viewport?.addEventListener('scroll', syncViewport);
+
+    const observer = new ResizeObserver(() => {
+      if (mobile.matches && followLatestRef.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(list);
+
     return () => {
       delete document.body.dataset.fullscreenChat;
+      viewport?.removeEventListener('resize', syncViewport);
+      viewport?.removeEventListener('scroll', syncViewport);
+      observer.disconnect();
+      panel.style.removeProperty('--chat-viewport-height');
+      panel.style.removeProperty('--chat-viewport-top');
+      panel.removeAttribute('data-keyboard-open');
     };
-  }, [selected]);
+  }, [isConversationOpen]);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
@@ -474,10 +519,11 @@ export default function ChatPage() {
           </div>
         </aside>
 
-        {/* Active thread — full width with slight top/bottom breathing space on mobile */}
+        {/* Active thread */}
         <section
-          className={`flex-col border-y border-[#e2ddd4] bg-[#f4f1ea] md:border-y-0 md:bg-[#faf9f6] ${selected
-            ? 'fixed inset-x-0 top-[calc(0.75rem+env(safe-area-inset-top))] bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 flex w-full shadow-[0_8px_28px_-12px_rgba(23,22,20,0.16)] md:static md:z-auto md:h-[calc(100dvh-250px)] md:min-h-[420px] md:max-h-[680px] md:shadow-none'
+          ref={threadPanelRef}
+          className={`flex-col border-t border-[#e2ddd4] bg-[#f4f1ea] md:border-t-0 md:bg-[#faf9f6] ${selected
+            ? 'mobile-chat-thread fixed inset-x-0 z-40 flex w-full overflow-hidden md:static md:z-auto md:h-[calc(100dvh-250px)] md:min-h-[420px] md:max-h-[680px]'
             : 'hidden md:flex md:h-[calc(100dvh-250px)] md:min-h-[420px] md:max-h-[680px]'
             }`}
         >
@@ -512,8 +558,7 @@ export default function ChatPage() {
             </div>
           ) : (
             <>
-              {/* Sticky native-feel chat header */}
-              <div className="flex shrink-0 items-center justify-between border-b border-[#e2ddd4] bg-white px-4 py-3 md:px-5 md:py-3.5">
+              <div className="chat-thread-header flex shrink-0 items-center justify-between border-b border-[#e2ddd4] bg-white px-4 py-3 md:px-5 md:py-3.5">
                 <div className="flex min-w-0 items-center gap-2 md:gap-3">
                   <button
                     onClick={closeConversation}
@@ -565,7 +610,7 @@ export default function ChatPage() {
                   const list = e.currentTarget;
                   followLatestRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
                 }}
-                className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 py-4 [overflow-anchor:none] sm:px-6 sm:py-5"
+                className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 py-4 [overflow-anchor:none] sm:px-6 sm:py-5"
               >
                 {nextBefore && (
                   <div className="flex justify-center">
@@ -623,14 +668,13 @@ export default function ChatPage() {
                 })}
               </div>
 
-              {/* Sticky WhatsApp/IG-style pill composer */}
               <form
                 onSubmit={handleSend}
-                className="shrink-0 border-t border-[#e2ddd4] bg-white px-3.5 py-2.5 md:p-4"
+                className="chat-thread-composer shrink-0 border-t border-[#e2ddd4] bg-white px-3.5 py-2.5 md:p-4"
               >
                 <div className="flex items-center gap-2">
                   <input
-                    className="input flex-1 rounded-full bg-[#f5f3ee] px-4 py-2.5 text-[15px] md:rounded-xl md:bg-[#faf9f6] md:py-2.5 md:text-sm"
+                    className="input min-w-0 flex-1 rounded-full bg-[#f5f3ee] px-4 py-2.5 text-base md:rounded-xl md:bg-[#faf9f6] md:py-2.5 md:text-sm"
                     maxLength={MESSAGE_MAX_LENGTH}
                     disabled={!selected.sessionId}
                     placeholder="Message"

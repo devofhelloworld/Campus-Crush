@@ -1,4 +1,5 @@
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+const isDev = process.env.NODE_ENV === 'development';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || (isDev ? '/backend' : 'http://localhost:4000')).replace(/\/$/, '');
 
 export class ApiError extends Error {
   status: number;
@@ -29,7 +30,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-/** Builds a WebSocket URL using a single-use ticket when NEXT_PUBLIC_WS_URL is configured (or relative proxy is used). */
+/** Uses a ticket for an explicit WebSocket host and cookies for the local development proxy. */
 export async function getWsUrl(): Promise<string> {
   const explicit = process.env.NEXT_PUBLIC_WS_URL?.trim().replace(/\/$/, '');
   if (explicit) {
@@ -40,6 +41,10 @@ export async function getWsUrl(): Promise<string> {
 
   if (API_BASE.startsWith('http')) {
     return `${API_BASE.replace(/^http/, 'ws')}/ws`;
+  }
+
+  if (isDev && API_BASE === '/backend') {
+    return `${window.location.origin.replace(/^http/, 'ws')}/backend/ws`;
   }
 
   throw new Error('Set NEXT_PUBLIC_WS_URL on Vercel (e.g. wss://mutual-hf0d.onrender.com/ws) to enable live chat.');

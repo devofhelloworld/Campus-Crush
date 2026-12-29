@@ -41,6 +41,13 @@ Privacy-first social platform for verified college students (18+). Built from [`
    npm run dev:web   # http://localhost:3000
    ```
 
+For testing on a phone through a development tunnel, forward port 3000. Set
+`DEV_TUNNEL_ORIGIN` in `apps/web/.env.local` to the forwarded origin and append
+the same origin to the comma-delimited `WEB_ORIGIN` in `apps/api/.env`.
+Restart both development servers after changing these values. The web server
+proxies REST and WebSocket requests to the local API on port 4000. With
+`EMAIL_PROVIDER=console`, verification codes appear in the API terminal.
+
 ## Commands
 
 - `npm test` — Run Vitest unit & integration tests

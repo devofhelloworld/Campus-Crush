@@ -203,8 +203,13 @@ body {
   }
 }
 
-/* Native WhatsApp / Instagram full-screen chat takeover on mobile */
+/* Hide the app navigation while a mobile conversation is open. */
 @media (max-width: 767px) {
+  html:has(.mobile-chat-thread) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   body[data-fullscreen-chat="true"] {
     overflow: hidden;
     overscroll-behavior: none;
@@ -214,5 +219,22 @@ body {
   body[data-fullscreen-chat="true"] [data-app-bottom-nav],
   body[data-fullscreen-chat="true"] [data-app-footer] {
     display: none;
+  }
+
+  .mobile-chat-thread {
+    top: var(--chat-viewport-top, 0px);
+    height: var(--chat-viewport-height, 100dvh);
+  }
+
+  .chat-thread-header {
+    padding-top: calc(0.75rem + env(safe-area-inset-top));
+  }
+
+  .chat-thread-composer {
+    padding-bottom: calc(0.625rem + env(safe-area-inset-bottom));
+  }
+
+  .mobile-chat-thread[data-keyboard-open] .chat-thread-composer {
+    padding-block: 0.25rem;
   }
 }
