@@ -62,10 +62,10 @@ export default function PrivacyPage() {
             <TrashIcon className="h-4 w-4" />
           </span>
           <p className="font-display text-sm font-bold text-[#171614]">
-            {ANON_CHAT_RETENTION_DAYS}-day anon cleanup
+            Disappearing chats
           </p>
           <p className="text-xs leading-relaxed text-[#6e6a61]">
-            Anonymous chat logs auto-delete unless under review or legal hold.
+            New messages expire within 24 hours. View-once messages can be opened once.
           </p>
         </div>
       </section>
@@ -92,9 +92,11 @@ export default function PrivacyPage() {
           </h2>
           <p>
             One-time login codes are stored hashed and expire after {OTP_TTL_MINUTES} minutes.
-            Session records expire automatically. Anonymous chat logs are deleted{' '}
-            {ANON_CHAT_RETENTION_DAYS} days after ending unless under active moderation review or
-            legal hold. You can permanently delete your account and personal data anytime from your{' '}
+            New messages are encrypted on the device and expire within 24 hours of sending.
+            Participants can choose to share recent messages with moderators when reporting an anonymous chat.
+            These report copies are kept separately from chat history. Older anonymous sessions follow
+            the existing {ANON_CHAT_RETENTION_DAYS}-day policy unless under review or legal hold.
+            You can delete your account from your{' '}
             <Link href="/profile" className="font-medium text-[#14533c] underline underline-offset-2">
               Profile page
             </Link>

@@ -18,6 +18,7 @@ interface AdminReport {
   status: string;
   createdAt: string;
   reporter: { email: string; profile: { name: string } | null } | null;
+  hasEvidence?: boolean;
 }
 
 interface AdminUser {
@@ -58,6 +59,17 @@ export default function AdminPage() {
   const [logs, setLogs] = useState<AuditEntry[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [openedEvidence, setOpenedEvidence] = useState<{ reportId: string; messages: { id: string; body: string }[] } | null>(null);
+
+  async function viewEvidence(reportId: string) {
+    setError('');
+    try {
+      const data = await api<{ evidence: { id: string; body: string }[] }>(`/api/admin/reports/${reportId}`, { cache: 'no-store' });
+      setOpenedEvidence({ reportId, messages: data.evidence });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not load moderation evidence.');
+    }
+  }
 
   const [newCampus, setNewCampus] = useState({ name: '', city: '', emailDomain: '' });
 
@@ -236,12 +248,29 @@ export default function AdminPage() {
                   Target: {r.targetType} ({r.targetId}) · Reporter: {r.reporter?.email ?? 'Deleted user'}
                 </p>
                 {r.description && <p className="text-sm text-[#4a4741]">{r.description}</p>}
+                {openedEvidence?.reportId === r.id && (
+                  <div className="space-y-2 rounded-xl border border-line p-3">
+                    <p className="text-sm font-semibold">Messages supplied by the reporter</p>
+                    {openedEvidence.messages.map(({ id, body }) => (
+                      <p key={id} className="text-sm whitespace-pre-wrap break-words">{body}</p>
+                    ))}
+                  </div>
+                )}
                 {r.urgentDeadlineAt && (
                   <p className="font-mono text-[11px] font-medium text-red-700">
                     SLA deadline: {new Date(r.urgentDeadlineAt).toLocaleString()}
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2 pt-1">
+                  {r.hasEvidence && (
+                    <button
+                      type="button"
+                      className="btn-secondary py-1.5 px-3 text-xs"
+                      onClick={() => openedEvidence?.reportId === r.id ? setOpenedEvidence(null) : void viewEvidence(r.id)}
+                    >
+                      {openedEvidence?.reportId === r.id ? 'Hide evidence' : 'View evidence'}
+                    </button>
+                  )}
                   <button onClick={() => updateReport(r.id, 'UNDER_REVIEW')} className="btn-secondary py-1.5 px-3 text-xs">
                     Mark reviewing
                   </button>

@@ -12,8 +12,12 @@ import {
 } from '@campus-crush/shared';
 import { api, ApiError, getWsUrl } from '@/lib/api';
 import { useChatViewport } from '@/lib/use-chat-viewport';
+import { useUnexpiredMessages } from '@/lib/use-unexpired-messages';
 import { useAuth } from '@/components/AuthProvider';
 import { Avatar } from '@/components/Avatar';
+import { MessageLifetime } from '@/components/MessageLifetime';
+import { PrivateMessageBody } from '@/components/PrivateMessageBody';
+import { encryptChatMessage } from '@/lib/private-chat';
 import {
   ArrowLeftIcon,
   ChatIcon,
@@ -51,6 +55,7 @@ export default function ChatPage() {
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState('');
+  const [viewOnce, setViewOnce] = useState(false);
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'reconnecting'>('connecting');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -61,6 +66,7 @@ export default function ChatPage() {
   const scrollAnchorRef = useRef<{ element: Element; top: number } | null>(null);
   const { threadPanelRef, messageListRef, composerInputRef, followLatestRef, trackMessageScroll, keepComposerFocus } =
     useChatViewport(selected !== null && !loading && Boolean(user));
+  const visibleMessages = useUnexpiredMessages(messages);
 
   const mergeMessages = useCallback((thread: ActiveThread, incoming: ChatMessageDTO[]) => {
     if (thread.controller.signal.aborted || incoming.length === 0) return;
@@ -248,6 +254,9 @@ export default function ChatPage() {
           setError(data.message);
           return;
         }
+        if (data.type === 'message_viewed' && data.sessionId === activeThreadRef.current?.sessionId) {
+          setMessages((prev) => prev.map((m) => m.id === data.messageId ? { ...m, viewed: true } : m));
+        }
         if (data.type === 'message') {
           const msg = data.message;
           const active = activeThreadRef.current;
@@ -307,24 +316,21 @@ export default function ChatPage() {
     const thread = activeThreadRef.current;
     if (!body || !thread?.sessionId) return;
     const { sessionId } = thread;
+    if (!user) return;
     setError('');
     setDraft('');
 
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'send_message', sessionId, body }));
-      return;
-    }
-
     try {
+      const encrypted = await encryptChatMessage(user.userId, sessionId, false, body, viewOnce);
+      if (thread.controller.signal.aborted) return;
       const res = await api<{ message: ChatMessageDTO }>(`/api/chat/sessions/${sessionId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ body }),
+        body: JSON.stringify(encrypted),
       });
       mergeMessages(thread, [res.message]);
     } catch (err) {
       if (thread.controller.signal.aborted) return;
-      setError(err instanceof ApiError ? err.message : 'Could not send message.');
+      setError(err instanceof Error ? err.message : 'Could not send message.');
       setDraft((current) => current || body);
     }
   }
@@ -453,7 +459,9 @@ export default function ChatPage() {
                         )}
                       </div>
                       <p className="truncate text-xs text-[#6e6a61]">
-                        {c.lastMessage ? c.lastMessage.body : 'Tap to start chatting'}
+                        {c.lastMessage?.viewOnce ? 'View-once message'
+                          : c.lastMessage?.sealed ? 'Encrypted message'
+                          : c.lastMessage?.body ?? 'Tap to start chatting'}
                       </p>
                     </div>
                   </button>
@@ -570,12 +578,12 @@ export default function ChatPage() {
                     </button>
                   </div>
                 )}
-                {historyStatus === 'ready' && messages.length === 0 && (
+                {historyStatus === 'ready' && visibleMessages.length === 0 && (
                   <p className="py-16 text-center text-xs text-[#6e6a61]">
                     Say hello to {selected.name.split(' ')[0]} 👋
                   </p>
                 )}
-                {messages.map((m) => {
+                {visibleMessages.map((m) => {
                   const mine = m.senderId === user.userId;
                   return (
                     <div key={m.id} data-chat-message className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
@@ -585,7 +593,7 @@ export default function ChatPage() {
                           : 'rounded-bl-[6px] border border-[#e2ddd4] bg-white text-[#171614]'
                           }`}
                       >
-                        {m.body}
+                          <PrivateMessageBody message={m} userId={user.userId} outgoing={mine} />
                       </div>
                       <div className="mt-0.5 flex items-center gap-2 px-1.5 font-mono text-[10px] text-[#969187]">
                         <span>
@@ -623,6 +631,7 @@ export default function ChatPage() {
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                   />
+                  <MessageLifetime viewOnce={viewOnce} onChange={setViewOnce} />
                   <button
                     type="submit"
                     onPointerDown={keepComposerFocus}

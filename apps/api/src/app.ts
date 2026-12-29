@@ -45,7 +45,7 @@ export function createApp({
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '192kb' }));
   app.use(cookieParser());
   app.use(csrfOriginCheck);
   app.use('/api', createApiLimiter(enableRateLimits));

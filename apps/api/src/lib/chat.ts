@@ -1,24 +1,19 @@
-import type { PrismaClient } from '@prisma/client';
-import { MESSAGE_MAX_LENGTH, type ChatMessageDTO } from '@campus-crush/shared';
+import type { Message, PrismaClient } from '@prisma/client';
+import type { ChatMessageDTO } from '@campus-crush/shared';
 import { HttpError } from '../middleware/error';
+import { encryptedMessageData, messageContent } from './message-privacy';
 
 /** Deterministic pair ordering so two friends share at most one FRIEND ChatSession. */
 export function canonicalPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
 }
 
-export function formatMessage(m: {
-  id: string;
-  sessionId: string;
-  senderId: string;
-  body: string;
-  sentAt: Date;
-}): ChatMessageDTO {
+export function formatMessage(m: Message, reveal = false): ChatMessageDTO {
   return {
     id: m.id,
     sessionId: m.sessionId,
     senderId: m.senderId,
-    body: m.body,
+    ...messageContent(m, reveal),
     sentAt: m.sentAt.toISOString(),
   };
 }
@@ -82,17 +77,8 @@ export async function sendFriendMessage(
   db: PrismaClient,
   sessionId: string,
   senderId: string,
-  rawBody: string
+  payload: unknown
 ): Promise<{ message: ChatMessageDTO; recipientId: string }> {
-  const body = rawBody.trim();
-  if (!body || body.length > MESSAGE_MAX_LENGTH) {
-    throw new HttpError(
-      400,
-      'INVALID_MESSAGE',
-      `Message must be between 1 and ${MESSAGE_MAX_LENGTH} characters.`
-    );
-  }
-
   const session = await db.chatSession.findUnique({ where: { id: sessionId } });
   if (!session || session.type !== 'FRIEND') {
     throw new HttpError(404, 'NOT_FOUND', 'Conversation not found.');
@@ -104,11 +90,10 @@ export async function sendFriendMessage(
 
   const recipientId = session.userAId === senderId ? session.userBId : session.userAId;
   await assertActiveFriendship(db, senderId, recipientId);
+  const data = await encryptedMessageData(db, sessionId, null, senderId, recipientId, payload);
 
   const created = await db.$transaction(async (tx) => {
-    const msg = await tx.message.create({
-      data: { sessionId, senderId, body },
-    });
+    const msg = await tx.message.create({ data });
     await tx.notification.create({
       data: {
         userId: recipientId,

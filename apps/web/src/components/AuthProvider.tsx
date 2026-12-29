@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { OwnProfileDTO } from '@campus-crush/shared';
 import { api, ApiError } from '@/lib/api';
+import { chatDevice } from '@/lib/private-chat';
 
 interface AuthContextValue {
   user: OwnProfileDTO | null;
@@ -34,6 +35,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const userId = user?.userId;
+  useEffect(() => {
+    if (userId) void chatDevice(userId).catch(() => {});
+  }, [userId]);
 
   const logout = useCallback(async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});

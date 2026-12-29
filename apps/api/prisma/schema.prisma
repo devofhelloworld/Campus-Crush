@@ -115,6 +115,7 @@ model User {
   chatSessionsAsA     ChatSession[]  @relation("ChatUserA")
   chatSessionsAsB     ChatSession[]  @relation("ChatUserB")
   messagesSent        Message[]
+  chatDevices         ChatDevice[]
   crushesSent         Crush[]        @relation("CrushFrom")
   crushesReceived     Crush[]        @relation("CrushTo")
   matchesAsA          Match[]        @relation("MatchUserA")
@@ -205,6 +206,7 @@ model Report {
   targetId         String           @map("target_id")
   category         ReportCategory
   description      String?
+  evidence         String?
   isUrgent         Boolean          @default(false) @map("is_urgent")
   urgentDeadlineAt DateTime?        @map("urgent_deadline_at")
   status           ReportStatus     @default(OPEN)
@@ -303,6 +305,7 @@ model ChatSession {
   userA    User      @relation("ChatUserA", fields: [userAId], references: [id], onDelete: Cascade)
   userB    User      @relation("ChatUserB", fields: [userBId], references: [id], onDelete: Cascade)
   messages Message[]
+  devices  ChatDevice[]
 
   @@index([userAId, type])
   @@index([userBId, type])
@@ -316,12 +319,32 @@ model Message {
   senderId  String   @map("sender_id")
   body      String
   sentAt    DateTime @default(now()) @map("sent_at")
+  encrypted Boolean  @default(false)
+  viewOnce  Boolean  @default(false) @map("view_once")
+  viewedAt  DateTime? @map("viewed_at")
+  expiresAt DateTime? @map("expires_at")
+  evidenceCommitment String? @map("evidence_commitment")
+  legacyEvidence String? @map("legacy_evidence")
 
   session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   sender  User        @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, sentAt])
+  @@index([expiresAt])
   @@map("messages")
+}
+
+model ChatDevice {
+  id        String   @id
+  userId    String   @map("user_id")
+  sessionId String?  @map("session_id")
+  publicKey String   @map("public_key")
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session ChatSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sessionId])
+  @@map("chat_devices")
 }
 
 model Crush {

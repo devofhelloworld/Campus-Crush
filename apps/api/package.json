@@ -12,6 +12,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
+    "db:encrypt-chat-history": "tsx prisma/encrypt-message-history.ts",
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {

@@ -7,7 +7,7 @@ import {
 } from '../src/lib/crypto';
 import { isAtLeastMinimumAge, parseIsoDateOnly } from '../src/lib/age';
 import { filterProfileForViewer } from '../src/lib/profile-visibility';
-import { filterAnonymousText } from '../src/lib/anon-filter';
+import { filterAnonymousText } from '@campus-crush/shared';
 import { preferencesFit } from '../src/lib/anon-match';
 
 describe('crypto OTP helpers', () => {

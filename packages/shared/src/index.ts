@@ -149,8 +149,35 @@ export interface ApiErrorResponse {
 }
 
 export const MESSAGE_MAX_LENGTH = 2000;
+export const MESSAGE_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
-export interface ChatMessageDTO {
+export interface ChatDeviceDTO {
+  id: string;
+  publicKey: string;
+}
+
+export interface MessageBox {
+  deviceId: string;
+  encapsulatedKey: string;
+  ciphertext: string;
+}
+
+export interface EncryptedMessageInput {
+  id: string;
+  senderDeviceId: string;
+  viewOnce: boolean;
+  evidenceCommitment: string;
+  boxes: MessageBox[];
+}
+
+export interface MessagePrivacyDTO {
+  expiresAt?: string | null;
+  viewOnce?: boolean;
+  viewed?: boolean;
+  sealed?: { senderPublicKey: string | null; boxes: MessageBox[]; evidenceCommitment?: string | null };
+}
+
+export interface ChatMessageDTO extends MessagePrivacyDTO {
   id: string;
   sessionId: string;
   senderId: string;
@@ -173,7 +200,7 @@ export interface FriendConversationDTO {
 }
 
 export type WsClientEvent =
-  | { type: 'send_message'; sessionId: string; body: string; clientId?: string }
+  | { type: 'send_message'; sessionId: string; message: EncryptedMessageInput; clientId?: string }
   | { type: 'ping' };
 
 export type WsServerEvent =
@@ -181,6 +208,7 @@ export type WsServerEvent =
   | { type: 'message'; message: ChatMessageDTO; clientId?: string }
   | { type: 'anon_matched'; sessionId: string }
   | { type: 'anon_message'; message: AnonMessageDTO }
+  | { type: 'message_viewed'; sessionId: string; messageId: string }
   | { type: 'anon_partner_left'; sessionId: string }
   | {
       type: 'anon_reveal_update';
@@ -197,7 +225,7 @@ export type AnonPreference = (typeof AnonPreferences)[number];
 
 export const ANON_CHAT_RETENTION_DAYS = 7;
 
-export interface AnonMessageDTO {
+export interface AnonMessageDTO extends MessagePrivacyDTO {
   id: string;
   sessionId: string;
   from: 'ME' | 'PARTNER';
@@ -246,3 +274,5 @@ export interface NotificationDTO {
   readAt: string | null;
   createdAt: string;
 }
+
+export { filterAnonymousText } from './anon-filter';

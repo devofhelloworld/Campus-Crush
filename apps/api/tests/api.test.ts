@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import http from 'http';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { filterAnonymousText } from '@campus-crush/shared';
+import { encodeMessageBytes, openMessage, sealMessage } from '@campus-crush/shared/message-crypto';
+import { purgeExpiredMessages } from '../src/lib/message-privacy';
 import request from 'supertest';
 import { WebSocket } from 'ws';
 import type { PrismaClient } from '@prisma/client';
@@ -25,6 +29,7 @@ function createFakeDb() {
   const sharingRules: any[] = [];
   const chatSessions: any[] = [];
   const messages: any[] = [];
+  const chatDevices: any[] = [];
   const notifications: any[] = [];
   const crushes: any[] = [];
   const matches: any[] = [];
@@ -38,6 +43,20 @@ function createFakeDb() {
     profile: profiles.find((p) => p.userId === u.id) || null,
     _count: { warningsReceived: warnings.filter((w) => w.userId === u.id).length },
   });
+
+  function matchesMessage(message: any, where: any) {
+    return (!where.id || (typeof where.id === 'string' ? message.id === where.id : where.id.in.includes(message.id)))
+      && (!where.sessionId || message.sessionId === where.sessionId)
+      && (!where.senderId || (typeof where.senderId === 'string' ? message.senderId === where.senderId : message.senderId !== where.senderId.not))
+      && (where.encrypted === undefined || message.encrypted === where.encrypted)
+      && (where.viewOnce === undefined || message.viewOnce === where.viewOnce)
+      && (where.viewedAt === undefined || message.viewedAt === where.viewedAt)
+      && (where.expiresAt !== null || message.expiresAt === null)
+      && (!where.expiresAt?.gt || (message.expiresAt && message.expiresAt > where.expiresAt.gt))
+      && (!where.expiresAt?.lte || (message.expiresAt && message.expiresAt <= where.expiresAt.lte))
+      && (!where.sentAt?.gte || message.sentAt >= where.sentAt.gte)
+      && (!where.OR || where.OR.some((branch: any) => matchesMessage(message, branch)));
+  }
 
   const db: any = {
     $queryRaw: async () => [{ '?column?': 1 }],
@@ -302,12 +321,12 @@ function createFakeDb() {
           userB: include.userB ? attachUser(users.find((u) => u.id === s.userBId)) : undefined,
           messages: include.messages
             ? messages
-                .filter((m) => m.sessionId === s.id)
+                .filter((m) => matchesMessage(m, { sessionId: s.id, ...include?.messages?.where }))
                 .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime() || a.id.localeCompare(b.id))
             : undefined,
         };
       },
-      findFirst: async ({ where }: any) => {
+      findFirst: async ({ where, include }: any) => {
         const s = chatSessions.find((x) => {
           if (x.type !== where.type) return false;
           if (where.endedAt === null && x.endedAt !== null) return false;
@@ -320,11 +339,11 @@ function createFakeDb() {
         return {
           ...s,
           messages: messages
-            .filter((m) => m.sessionId === s.id)
+            .filter((m) => matchesMessage(m, { sessionId: s.id, ...include?.messages?.where }))
             .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime() || a.id.localeCompare(b.id)),
         };
       },
-      findMany: async ({ where }: any) =>
+      findMany: async ({ where, include }: any) =>
         chatSessions
           .filter(
             (s) =>
@@ -334,7 +353,7 @@ function createFakeDb() {
           .map((s) => ({
             ...s,
             messages: messages
-              .filter((m) => m.sessionId === s.id)
+              .filter((m) => matchesMessage(m, { sessionId: s.id, ...include?.messages?.where }))
               .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || b.id.localeCompare(a.id))
               .slice(0, 1),
           })),
@@ -366,21 +385,49 @@ function createFakeDb() {
         return { count };
       },
     },
+    chatDevice: {
+      upsert: async ({ where, create }: any) => {
+        const current = chatDevices.find((device) => device.id === where.id);
+        if (current) return current;
+        chatDevices.push(create);
+        return create;
+      },
+      findMany: async ({ where }: any) => chatDevices.filter((device) =>
+        device.sessionId === where.sessionId && where.userId.in.includes(device.userId)
+      ),
+    },
     message: {
       create: async ({ data }: any) => {
-        const m = { id: id('msg'), sentAt: new Date(), ...data };
+        const m = { id: id('msg'), sentAt: new Date(), encrypted: false, viewOnce: false, expiresAt: null, viewedAt: null, ...data };
         messages.push(m);
         return m;
       },
       findFirst: async ({ where }: any) =>
-        messages.find((m) => m.sessionId === where.sessionId && m.id === where.id) ?? null,
+        (() => {
+          const message = messages.find((m) => matchesMessage(m, where));
+          return message ? { ...message } : null;
+        })(),
+      updateMany: async ({ where, data }: any) => {
+        const filtered = messages.filter((message) => matchesMessage(message, where));
+        for (const message of filtered) Object.assign(message, data);
+        return { count: filtered.length };
+      },
+      deleteMany: async ({ where }: any) => {
+        let count = 0;
+        for (let index = messages.length - 1; index >= 0; index--) {
+          if (!matchesMessage(messages[index], where)) continue;
+          messages.splice(index, 1);
+          count++;
+        }
+        return { count };
+      },
       findMany: async ({ where, orderBy, cursor, skip = 0, take }: any) => {
-        const direction = orderBy[0].sentAt === 'desc' ? -1 : 1;
+        const direction = orderBy?.[0].sentAt === 'desc' ? -1 : 1;
         const ordered = messages
-          .filter((m) => m.sessionId === where.sessionId && (!where.sentAt?.gte || m.sentAt >= where.sentAt.gte))
+          .filter((m) => matchesMessage(m, where))
           .sort((a, b) => direction * (a.sentAt.getTime() - b.sentAt.getTime() || a.id.localeCompare(b.id)));
         const start = (cursor ? ordered.findIndex((m) => m.id === cursor.id) : 0) + skip;
-        return ordered.slice(start, start + take);
+        return ordered.slice(start, take === undefined ? undefined : start + take);
       },
     },
     notification: {
@@ -492,10 +539,39 @@ function createFakeDb() {
     },
   };
 
-  return { db: db as PrismaClient, state: { users, profiles, otps, sessions, reports, auditLogs, blocks, matches, crushes, notifications } };
+  return { db: db as PrismaClient, state: { users, profiles, otps, sessions, reports, auditLogs, blocks, matches, crushes, notifications, messages } };
+}
+
+async function testDevice(agent: ReturnType<typeof request.agent>, path: string) {
+  const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const device = { id: randomUUID(), publicKey: encodeMessageBytes(await crypto.subtle.exportKey('raw', keys.publicKey)) };
+  expect((await agent.post(path).send(device)).status).toBe(204);
+  return { ...device, keys };
+}
+
+async function encryptedPayload(sessionId: string, text: string, sender: Awaited<ReturnType<typeof testDevice>>, recipient: Awaited<ReturnType<typeof testDevice>>, viewOnce = false) {
+  const id = randomUUID();
+  const salt = randomBytes(32).toString('hex');
+  const evidenceCommitment = createHash('sha256').update(JSON.stringify([sessionId, id, text, salt])).digest('hex');
+  const devices = viewOnce ? [recipient] : [sender, recipient];
+  const boxes = await Promise.all(devices.map((device) => sealMessage(salt + text, device, {
+    sessionId, messageId: id, viewOnce,
+  }, sender.keys)));
+  return { id, senderDeviceId: sender.id, viewOnce, boxes, evidenceCommitment };
+}
+
+async function readEncryptedPayload(message: any, recipient: Awaited<ReturnType<typeof testDevice>>) {
+  const { boxes, senderPublicKey } = message.sealed;
+  const box = boxes.find((entry: { deviceId: string }) => entry.deviceId === recipient.id);
+  return openMessage(box, { sessionId: message.sessionId, messageId: message.id, viewOnce: message.viewOnce }, recipient.keys, senderPublicKey);
+}
+
+async function readEncrypted(message: any, recipient: Awaited<ReturnType<typeof testDevice>>) {
+  return (await readEncryptedPayload(message, recipient)).slice(64);
 }
 
 describe('Mutual M1 API', () => {
+  afterEach(() => vi.unstubAllEnvs());
   let app: ReturnType<typeof createApp>;
   let fakeDb: PrismaClient;
   let sentOtps: Map<string, string>;
@@ -805,11 +881,18 @@ describe('Mutual M1 API', () => {
       check();
     });
 
-    wsA.send(JSON.stringify({ type: 'send_message', sessionId, body: 'First message' }));
-    wsA.send(JSON.stringify({ type: 'send_message', sessionId, body: 'Second message' }));
+    const aliceDevice = await testDevice(a.agent, '/api/chat/devices');
+    const bobDevice = await testDevice(b.agent, '/api/chat/devices');
+    const payloads = await Promise.all(['First message', 'Second message'].map((text) =>
+      encryptedPayload(sessionId, text, aliceDevice, bobDevice)
+    ));
+    for (const message of payloads) wsA.send(JSON.stringify({ type: 'send_message', sessionId, message }));
     await gotTwo;
 
-    expect(receivedByB.map((m) => m.body)).toEqual(['First message', 'Second message']);
+    expect(receivedByB.map((m) => m.body)).toEqual(['', '']);
+    expect(await Promise.all(receivedByB.map((message) => readEncrypted(message, bobDevice))))
+      .toEqual(['First message', 'Second message']);
+    expect(JSON.stringify(state.messages)).not.toContain('First message');
 
     // Unread notification count works (NOT-1)
     const convs = await b.agent.get('/api/chat/friends');
@@ -824,6 +907,32 @@ describe('Mutual M1 API', () => {
     const convsAfterRead = await b.agent.get('/api/chat/friends');
     expect(convsAfterRead.body.conversations[0].unreadCount).toBe(0);
 
+    const historyPath = `/api/chat/sessions/${sessionId}/messages`;
+    expect((await a.agent.post(historyPath).send({ body: 'Plaintext is rejected' })).status).toBe(400);
+    const oneTime = await a.agent.post(historyPath).send(
+      await encryptedPayload(sessionId, 'Open only once', aliceDevice, bobDevice, true),
+    );
+    expect(oneTime.status).toBe(201);
+    expect(oneTime.body.message.sealed).toBeUndefined();
+    const viewPath = `${historyPath}/${oneTime.body.message.id}/view`;
+    const beforeView = await b.agent.get(historyPath);
+    expect(beforeView.body.messages.find((m: any) => m.id === oneTime.body.message.id).sealed).toBeUndefined();
+    expect((await a.agent.post(viewPath).send({ deviceId: aliceDevice.id })).status).toBe(410);
+    const claims = await Promise.all([
+      b.agent.post(viewPath).send({ deviceId: bobDevice.id }),
+      b.agent.post(viewPath).send({ deviceId: bobDevice.id }),
+    ]);
+    expect(claims.map(({ status }) => status).sort()).toEqual([200, 410]);
+    const opened = claims.find(({ status }) => status === 200)!;
+    expect(await readEncrypted(opened.body.message, bobDevice)).toBe('Open only once');
+    expect(state.messages.find((message) => message.id === oneTime.body.message.id)?.body).toBe('');
+
+    const first = state.messages.find((message) => message.id === receivedByB[0].id)!;
+    first.expiresAt = new Date(Date.now() - 1000);
+    expect((await b.agent.get(historyPath)).body.messages.some((m: any) => m.id === first.id)).toBe(false);
+    await purgeExpiredMessages(fakeDb);
+    expect(state.messages.some((message) => message.id === first.id)).toBe(false);
+
     // Blocking immediately stops further message history access & sending
     await a.agent.post('/api/safety/blocks').send({ userId: b.user.userId });
     expect((await b.agent.get(`/api/chat/sessions/${sessionId}/messages`)).status).toBe(403);
@@ -836,6 +945,7 @@ describe('Mutual M1 API', () => {
   });
 
   it('matches anonymous users mutually, hides identities until mutual reveal, filters text, blocks rematch, preserves reported logs, and audits admin access (M4)', async () => {
+    vi.stubEnv('REPORT_EVIDENCE_KEY', '6b'.repeat(32));
     const w = await signup('anonw@nitp.ac.in', 'Woman User');
     const m = await signup('anonm@nitp.ac.in', 'Man User');
     const admin = await signup('anonadm@nitp.ac.in', 'Mod');
@@ -860,15 +970,19 @@ describe('Mutual M1 API', () => {
     expect(JSON.stringify(statusW.body)).not.toContain('Man User');
 
     // Text filter masks phone numbers & abusive words (ANO-5)
-    const msg = await w.agent.post(`/api/anonymous/sessions/${sessionId}/messages`).send({
-      body: 'Call 9876543210 you idiot',
-    });
-    expect(msg.body.filtered).toBe(true);
-    expect(msg.body.message.body).toContain('[phone removed]');
+    const womanDevice = await testDevice(w.agent, `/api/anonymous/sessions/${sessionId}/devices`);
+    const manDevice = await testDevice(m.agent, `/api/anonymous/sessions/${sessionId}/devices`);
+    const filtered = filterAnonymousText('Call 9876543210 you idiot');
+    const msg = await w.agent.post(`/api/anonymous/sessions/${sessionId}/messages`).send(
+      await encryptedPayload(sessionId, filtered.text, womanDevice, manDevice),
+    );
+    expect(msg.status).toBe(201);
+    expect(msg.body.message.body).toBe('');
     expect(msg.body.message.from).toBe('ME');
 
     const statusM = await m.agent.get('/api/anonymous/status');
     expect(statusM.body.messages[0].from).toBe('PARTNER');
+    expect(await readEncrypted(statusM.body.messages[0], manDevice)).toContain('[phone removed]');
 
     // One-sided reveal stays hidden; both reveal exposes identities (ANO-7)
     const r1 = await w.agent.post(`/api/anonymous/sessions/${sessionId}/reveal`);
@@ -876,17 +990,32 @@ describe('Mutual M1 API', () => {
     const r2 = await m.agent.post(`/api/anonymous/sessions/${sessionId}/reveal`);
     expect(r2.body.partnerIdentity.name).toBe('Woman User');
 
-    // Admin viewing anonymous chat log writes AuditLog (SAF-4)
-    const admLog = await admin.agent.get(`/api/admin/anonymous-sessions/${sessionId}`);
-    expect(admLog.status).toBe(200);
-    expect(state.auditLogs.some((l) => l.action === 'VIEW_ANON_CHAT_LOG')).toBe(true);
+    // Moderators cannot open an active, unreported encrypted conversation.
+    expect((await admin.agent.get(`/api/admin/anonymous-sessions/${sessionId}`)).status).toBe(404);
 
     // Reporting puts session underHold so retention purge preserves it (ANO-9)
-    const rep = await w.agent.post(`/api/anonymous/sessions/${sessionId}/report`).send({
+    const salt = (await readEncryptedPayload(statusM.body.messages[0], manDevice)).slice(0, 64);
+    const forged = await m.agent.post(`/api/anonymous/sessions/${sessionId}/report`).send({
+      category: 'HARASSMENT',
+      evidence: [{ id: msg.body.message.id, body: 'Altered evidence', salt }],
+    });
+    expect(forged.status).toBe(409);
+    const rep = await m.agent.post(`/api/anonymous/sessions/${sessionId}/report`).send({
       category: 'HARASSMENT',
       alsoBlock: true,
+      evidence: [{ id: msg.body.message.id, body: filtered.text, salt }],
     });
     expect(rep.status).toBe(201);
+    const report = state.reports.at(-1)!;
+    expect(report.evidence).toBeTruthy();
+    expect(report.evidence).not.toContain(filtered.text);
+    state.messages.find((message) => message.id === msg.body.message.id)!.expiresAt = new Date(Date.now() - 1000);
+    await purgeExpiredMessages(fakeDb);
+    expect(state.messages.some((message) => message.id === msg.body.message.id)).toBe(false);
+    const evidence = await admin.agent.get(`/api/admin/reports/${report.id}`);
+    expect(evidence.status).toBe(200);
+    expect(evidence.body.evidence).toEqual([{ id: msg.body.message.id, body: filtered.text }]);
+    expect(state.auditLogs.some((entry) => entry.action === 'VIEW_REPORT')).toBe(true);
 
     const purge = await admin.agent.post('/api/admin/anonymous/purge');
     expect(purge.body.deletedCount).toBe(0);

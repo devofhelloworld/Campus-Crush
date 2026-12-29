@@ -1,7 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { MESSAGE_MAX_LENGTH, type ChatHistoryDTO, type FriendConversationDTO } from '@campus-crush/shared';
+import type { ChatHistoryDTO, FriendConversationDTO } from '@campus-crush/shared';
 import {
   assertActiveFriendship,
   canonicalPair,
@@ -11,10 +11,7 @@ import {
 } from '../lib/chat';
 import { asyncHandler, HttpError } from '../middleware/error';
 import type { ChatHub } from '../ws';
-
-const sendMessageSchema = z.object({
-  body: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
-});
+import { claimViewOnce, registerChatDevice, sessionChatDevices, visibleMessageFilter } from '../lib/message-privacy';
 
 const MESSAGE_PAGE_SIZE = 100;
 
@@ -24,6 +21,40 @@ export function createChatRouter(
   chatHub?: ChatHub
 ) {
   const router = Router();
+
+  async function requireConversation(sessionId: string, me: string) {
+    const session = await db.chatSession.findUnique({ where: { id: sessionId } });
+    if (!session || session.type !== 'FRIEND') {
+      throw new HttpError(404, 'NOT_FOUND', 'Conversation not found.');
+    }
+    if (session.userAId !== me && session.userBId !== me) {
+      throw new HttpError(403, 'FORBIDDEN', 'You are not a participant in this conversation.');
+    }
+    const otherId = session.userAId === me ? session.userBId : session.userAId;
+    await assertActiveFriendship(db, me, otherId);
+    return otherId;
+  }
+
+  router.post('/chat/devices', requireAuth, asyncHandler(async (req, res) => {
+    await registerChatDevice(db, req.authUser!.id, null, req.body);
+    res.sendStatus(204);
+  }));
+
+  router.get('/chat/sessions/:sessionId/devices', requireAuth, asyncHandler(async (req, res) => {
+    const me = req.authUser!.id;
+    const other = await requireConversation(req.params.sessionId, me);
+    res.json(await sessionChatDevices(db, null, me, other));
+  }));
+
+  router.post('/chat/sessions/:sessionId/messages/:messageId/view', requireAuth, asyncHandler(async (req, res) => {
+    const me = req.authUser!.id;
+    const { sessionId, messageId } = req.params;
+    await requireConversation(sessionId, me);
+    const deviceId = z.string().uuid().parse(req.body?.deviceId);
+    const message = await claimViewOnce(db, sessionId, messageId, me, deviceId);
+    res.set('Cache-Control', 'no-store').json({ message: formatMessage(message, true) });
+    chatHub?.sendToUsers([me, message.senderId], { type: 'message_viewed', sessionId, messageId });
+  }));
 
   // List accepted friends with existing session ID, last message preview, and unread count.
   router.get(
@@ -49,7 +80,7 @@ export function createChatRouter(
             OR: [{ userAId: me }, { userBId: me }],
           },
           include: {
-            messages: { orderBy: [{ sentAt: 'desc' }, { id: 'desc' }], take: 1 },
+            messages: { where: visibleMessageFilter(), orderBy: [{ sentAt: 'desc' }, { id: 'desc' }], take: 1 },
           },
         }),
         db.notification.findMany({
@@ -109,17 +140,8 @@ export function createChatRouter(
     requireAuth,
     asyncHandler(async (req, res) => {
       const me = req.authUser!.id;
-      const session = await db.chatSession.findUnique({ where: { id: req.params.sessionId } });
-
-      if (!session || session.type !== 'FRIEND') {
-        throw new HttpError(404, 'NOT_FOUND', 'Conversation not found.');
-      }
-      if (session.userAId !== me && session.userBId !== me) {
-        throw new HttpError(403, 'FORBIDDEN', 'You are not a participant in this conversation.');
-      }
-
-      const otherId = session.userAId === me ? session.userBId : session.userAId;
-      await assertActiveFriendship(db, me, otherId);
+      const sessionId = req.params.sessionId;
+      await requireConversation(sessionId, me);
 
       const afterParam = typeof req.query.after === 'string' ? req.query.after : null;
       const afterDate = afterParam && !Number.isNaN(Date.parse(afterParam)) ? new Date(afterParam) : null;
@@ -130,7 +152,7 @@ export function createChatRouter(
 
       if (beforeId) {
         const cursor = await db.message.findFirst({
-          where: { id: beforeId, sessionId: session.id },
+          where: { id: beforeId, sessionId },
           select: { id: true },
         });
         if (!cursor) {
@@ -141,7 +163,8 @@ export function createChatRouter(
       const direction = afterDate ? 'asc' : 'desc';
       const messages = await db.message.findMany({
         where: {
-          sessionId: session.id,
+          sessionId,
+          ...visibleMessageFilter(),
           ...(afterDate ? { sentAt: { gte: afterDate } } : {}),
         },
         orderBy: [{ sentAt: direction }, { id: direction }],
@@ -152,7 +175,7 @@ export function createChatRouter(
       const page = messages.slice(0, MESSAGE_PAGE_SIZE);
       const nextBefore = messages.length > MESSAGE_PAGE_SIZE ? page[page.length - 1].id : null;
       if (!afterDate) page.reverse();
-      res.json({ messages: page.map(formatMessage), nextBefore } satisfies ChatHistoryDTO);
+      res.set('Cache-Control', 'no-store').json({ messages: page.map((message) => formatMessage(message)), nextBefore } satisfies ChatHistoryDTO);
     })
   );
 
@@ -161,12 +184,11 @@ export function createChatRouter(
     '/chat/sessions/:sessionId/messages',
     requireAuth,
     asyncHandler(async (req, res) => {
-      const { body } = sendMessageSchema.parse(req.body);
       const { message, recipientId } = await sendFriendMessage(
         db,
         req.params.sessionId,
         req.authUser!.id,
-        body
+        req.body
       );
 
       chatHub?.sendToUsers([req.authUser!.id, recipientId], { type: 'message', message });

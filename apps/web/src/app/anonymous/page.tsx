@@ -1,13 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ANON_CHAT_RETENTION_DAYS,
   AnonPreferences,
   MESSAGE_MAX_LENGTH,
   ReportCategories,
+  filterAnonymousText,
   type AnonMessageDTO,
   type AnonPreference,
   type AnonStatusDTO,
@@ -17,8 +17,12 @@ import {
 } from '@campus-crush/shared';
 import { api, ApiError, getWsUrl } from '@/lib/api';
 import { useChatViewport } from '@/lib/use-chat-viewport';
+import { useUnexpiredMessages } from '@/lib/use-unexpired-messages';
 import { useAuth } from '@/components/AuthProvider';
 import { Avatar } from '@/components/Avatar';
+import { MessageLifetime } from '@/components/MessageLifetime';
+import { PrivateMessageBody } from '@/components/PrivateMessageBody';
+import { chatDevice, decryptChatMessage, encryptChatMessage, type OpenedMessage } from '@/lib/private-chat';
 import {
   BanIcon,
   EyeIcon,
@@ -56,16 +60,21 @@ export default function AnonymousChatPage() {
   const [partnerRevealed, setPartnerRevealed] = useState(false);
   const [partnerIdentity, setPartnerIdentity] = useState<RevealedIdentityDTO | null>(null);
   const [draft, setDraft] = useState('');
+  const [viewOnce, setViewOnce] = useState(false);
+  const [shareEvidence, setShareEvidence] = useState(false);
+  const [openedMessages, setOpenedMessages] = useState<Record<string, OpenedMessage>>({});
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [reportCategory, setReportCategory] = useState<ReportCategory>('HARASSMENT');
   const [reportDesc, setReportDesc] = useState('');
   const [alsoBlock, setAlsoBlock] = useState(true);
+  const activeSessionId = useRef<string | null>(null);
 
   const isMatched = status === 'MATCHED' && Boolean(sessionId);
   const { threadPanelRef, messageListRef, composerInputRef, trackMessageScroll, keepComposerFocus } =
     useChatViewport(isMatched && !loading && Boolean(user));
+  const visibleMessages = useUnexpiredMessages(messages);
 
   const syncStatus = useCallback(async () => {
     try {
@@ -86,6 +95,21 @@ export default function AnonymousChatPage() {
     if (!loading && !user) router.replace('/login');
     if (user) void syncStatus();
   }, [loading, user, router, syncStatus]);
+
+  useEffect(() => {
+    setOpenedMessages({});
+    setDraft('');
+    setShareEvidence(false);
+  }, [sessionId, user?.userId]);
+
+  useLayoutEffect(() => {
+    activeSessionId.current = sessionId;
+    return () => { activeSessionId.current = null; };
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (user && sessionId) void chatDevice(user.userId, sessionId).catch(() => {});
+  }, [user, sessionId]);
 
   useEffect(() => {
     if (!user) return;
@@ -128,8 +152,13 @@ export default function AnonymousChatPage() {
           setNotice('Matched! You are chatting anonymously.');
           void syncStatus();
         } else if (data.type === 'anon_message') {
-          setMessages((prev) => mergeMessages(prev, [data.message]));
+          if (data.message.sessionId === activeSessionId.current) {
+            setMessages((prev) => mergeMessages(prev, [data.message]));
+          }
+        } else if (data.type === 'message_viewed') {
+          setMessages((prev) => prev.map((message) => message.id === data.messageId ? { ...message, viewed: true } : message));
         } else if (data.type === 'anon_partner_left') {
+          if (data.sessionId !== activeSessionId.current) return;
           setStatus('IDLE');
           setSessionId(null);
           setMessages([]);
@@ -192,19 +221,24 @@ export default function AnonymousChatPage() {
 
   async function sendMessage(e: React.FormEvent) {
     e.preventDefault();
-    if (!sessionId || !draft.trim()) return;
+    if (!sessionId || !user || !draft.trim()) return;
     const body = draft.trim();
     setDraft('');
     setError('');
     try {
-      const res = await api<{ message: AnonMessageDTO; filtered: boolean }>(
+      const { text, filtered } = filterAnonymousText(body);
+      const encrypted = await encryptChatMessage(user.userId, sessionId, true, text, viewOnce);
+      if (activeSessionId.current !== sessionId) return;
+      const res = await api<{ message: AnonMessageDTO }>(
         `/api/anonymous/sessions/${sessionId}/messages`,
-        { method: 'POST', body: JSON.stringify({ body }) }
+        { method: 'POST', body: JSON.stringify(encrypted) }
       );
+      if (activeSessionId.current !== sessionId) return;
       setMessages((prev) => mergeMessages(prev, [res.message]));
-      if (res.filtered) setNotice('Phone numbers or abusive words were automatically masked.');
+      if (filtered) setNotice('Phone numbers or abusive words were automatically masked.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not send message.');
+      if (activeSessionId.current !== sessionId) return;
+      setError(err instanceof Error ? err.message : 'Could not send message.');
       setDraft((current) => current || body);
     }
   }
@@ -256,14 +290,22 @@ export default function AnonymousChatPage() {
 
   async function submitReport(e: React.FormEvent) {
     e.preventDefault();
-    if (!sessionId) return;
+    if (!sessionId || !user) return;
     try {
+      const evidence = shareEvidence ? (await Promise.all(
+        visibleMessages.filter((message) => message.from === 'PARTNER').slice(-20).map(async (message) => {
+          const content = message.viewOnce ? openedMessages[message.id]
+            : await decryptChatMessage(message, user.userId, true).catch(() => null);
+          return content?.body && (content.salt || !message.sealed) ? { id: message.id, ...content } : null;
+        }),
+      )).filter((entry) => entry !== null) : [];
       const res = await api<{ message: string }>(`/api/anonymous/sessions/${sessionId}/report`, {
         method: 'POST',
-        body: JSON.stringify({ category: reportCategory, description: reportDesc, alsoBlock }),
+        body: JSON.stringify({ category: reportCategory, description: reportDesc, alsoBlock, evidence }),
       });
       setReportOpen(false);
       setReportDesc('');
+      setShareEvidence(false);
       setStatus('IDLE');
       setSessionId(null);
       setMessages([]);
@@ -325,12 +367,11 @@ export default function AnonymousChatPage() {
         <InfoIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" />
         <span>
           <span className="md:hidden">
-            Moderation logs auto-delete {ANON_CHAT_RETENTION_DAYS}d after chat ends.
+            New messages expire within 24 hours.
           </span>
           <span className="hidden md:inline">
-            For safety moderation, chats are linked to verified accounts internally (never shown to
-            your partner). Logs auto-delete {ANON_CHAT_RETENTION_DAYS} days after ending unless
-            under review or legal hold.
+            New messages are encrypted on your device and expire within 24 hours.
+            If you report a chat, you can choose to share recent messages for moderation.
           </span>
         </span>
       </p>
@@ -512,14 +553,14 @@ export default function AnonymousChatPage() {
             className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain bg-[#f4f1ea] px-4 py-4 [overflow-anchor:none] sm:px-6 sm:py-5 md:bg-[#faf9f6]"
           >
             <p className="mx-auto mb-3 w-fit rounded-full border border-[#e2ddd4] bg-white/75 px-3 py-1 text-center font-mono text-[10px] text-[#6e6a61] md:hidden">
-              Logged for safety · auto-deleted in {ANON_CHAT_RETENTION_DAYS}d
+              New messages expire within 24 hours
             </p>
-            {messages.length === 0 ? (
+            {visibleMessages.length === 0 ? (
               <p className="py-12 text-center text-xs text-[#6e6a61]">
                 Connected — say hi anonymously 👋
               </p>
             ) : (
-              messages.map((m) => (
+              visibleMessages.map((m) => (
                 <div key={m.id} className={`flex flex-col ${m.from === 'ME' ? 'items-end' : 'items-start'}`}>
                   <div
                     className={`max-w-[80%] rounded-[20px] px-4 py-2.5 text-[15px] leading-snug break-words shadow-[0_1px_1px_rgba(23,22,20,0.04)] md:text-sm md:leading-relaxed ${m.from === 'ME'
@@ -527,7 +568,13 @@ export default function AnonymousChatPage() {
                       : 'rounded-bl-[6px] border border-[#e2ddd4] bg-white text-[#171614]'
                       }`}
                   >
-                    {m.body}
+                    <PrivateMessageBody
+                      message={m}
+                      userId={user.userId}
+                      outgoing={m.from === 'ME'}
+                      anonymous
+                      onOpened={(id, body) => setOpenedMessages((previous) => ({ ...previous, [id]: body }))}
+                    />
                   </div>
                   <span className="mt-0.5 px-1.5 font-mono text-[10px] text-[#969187]">
                     {m.from === 'ME' ? 'You' : partnerIdentity?.name ?? 'Stranger'}
@@ -550,6 +597,7 @@ export default function AnonymousChatPage() {
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
               />
+              <MessageLifetime viewOnce={viewOnce} onChange={setViewOnce} />
               <button
                 type="submit"
                 onPointerDown={keepComposerFocus}
@@ -575,7 +623,7 @@ export default function AnonymousChatPage() {
               <div>
                 <h2 className="text-lg font-bold text-[#171614]">Report anonymous chat</h2>
                 <p className="mt-0.5 text-xs text-[#6e6a61]">
-                  Ends the chat immediately and preserves the log for moderation.
+                  Ends the chat immediately. You can share recent messages with moderators.
                 </p>
               </div>
               <button
@@ -609,6 +657,15 @@ export default function AnonymousChatPage() {
                 onChange={(e) => setReportDesc(e.target.value)}
               />
             </div>
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[#4a4741]">
+              <input
+                type="checkbox"
+                checked={shareEvidence}
+                onChange={(event) => setShareEvidence(event.target.checked)}
+                className="h-4 w-4 accent-[#14533c]"
+              />
+              Share up to 20 recent messages with moderators
+            </label>
             <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[#4a4741]">
               <input
                 type="checkbox"

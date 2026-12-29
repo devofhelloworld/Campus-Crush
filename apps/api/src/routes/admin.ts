@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import type { PrismaClient, ReportStatus } from '@prisma/client';
 import { recordAuditLog } from '../lib/audit';
 import { purgeExpiredAnonymousChats } from '../lib/anon-match';
+import { openEvidence } from '../lib/report-evidence';
 import type { EmailService } from '../lib/email';
 import {
   adminCreateCampusSchema,
@@ -39,7 +40,7 @@ export function createAdminRouter(
         take: 100,
       });
 
-      res.json({ reports });
+      res.json({ reports: reports.map(({ evidence, ...report }) => ({ ...report, hasEvidence: Boolean(evidence) })) });
     })
   );
 
@@ -65,7 +66,8 @@ export function createAdminRouter(
         targetId: report.id,
       });
 
-      res.json({ report });
+      const { evidence, ...details } = report;
+      res.set('Cache-Control', 'no-store').json({ report: details, evidence: evidence ? openEvidence(evidence, report.id) : [] });
     })
   );
 
@@ -100,7 +102,8 @@ export function createAdminRouter(
         return updated;
       });
 
-      res.json({ report });
+      const { evidence, ...details } = report;
+      res.json({ report: details, hasEvidence: Boolean(evidence) });
     })
   );
 
@@ -335,10 +338,13 @@ export function createAdminRouter(
         include: {
           userA: { select: { id: true, email: true, profile: { select: { name: true } } } },
           userB: { select: { id: true, email: true, profile: { select: { name: true } } } },
-          messages: { orderBy: [{ sentAt: 'asc' }, { id: 'asc' }] },
+          messages: {
+            where: { OR: [{ encrypted: false }, { legacyEvidence: { not: null } }] },
+            orderBy: [{ sentAt: 'asc' }, { id: 'asc' }],
+          },
         },
       });
-      if (!session || session.type !== 'ANONYMOUS') {
+      if (!session || session.type !== 'ANONYMOUS' || !session.underHold) {
         throw new HttpError(404, 'NOT_FOUND', 'Anonymous session not found.');
       }
 
@@ -349,7 +355,10 @@ export function createAdminRouter(
         targetId: session.id,
       });
 
-      res.json({ session });
+      const messages = session.messages.map(({ id, senderId, sentAt, legacyEvidence, body }) => ({
+        id, senderId, sentAt, body: legacyEvidence ? openEvidence(legacyEvidence, id)[0]?.body ?? '' : body,
+      }));
+      res.set('Cache-Control', 'no-store').json({ session: { ...session, messages } });
     })
   );
 

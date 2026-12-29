@@ -48,6 +48,31 @@ Restart both development servers after changing these values. The web server
 proxies REST and WebSocket requests to the local API on port 4000. With
 `EMAIL_PROVIDER=console`, verification codes appear in the API terminal.
 
+## Encrypted chat rollout
+
+- Apply the additive Prisma schema before releasing the API and web client together.
+  Configure `REPORT_EVIDENCE_KEY` as a separate 32-byte hex secret on the API.
+  Keep a secure backup of that key to retain access to submitted evidence.
+- Browsers enroll on sign-in over HTTPS or localhost. Private keys remain in
+  the browser's IndexedDB. Each chat needs an enrolled device for each participant.
+  A newly enrolled device can receive new messages. Browsers that have lost
+  their local keys cannot recover old device-encrypted messages. The browser
+  trusts the service to publish the correct initial public keys and to serve
+  the official web client. This implementation has no forward-secrecy ratchet.
+- The API hides expired messages immediately and removes expired database rows
+  on its next cleanup pass. A successful one-time view atomically clears its
+  stored ciphertext. Backups follow the database provider's separate retention
+  settings. An anonymous chat report can include verified messages voluntarily
+  shared with moderators. These copies are encrypted separately and audit-logged
+  when opened.
+- Run `npm run db:encrypt-chat-history --workspace=@campus-crush/api` to check
+  legacy migration coverage. Add `-- --apply` to seal eligible history to both
+  participants' enrolled devices while keeping original timestamps and expiry.
+  Messages lacking a participant device are left intact until enrollment. For
+  historical anonymous moderation holds, configure the evidence key first so
+  the job can preserve a restricted evidence copy. Previously stored plaintext
+  may still exist in database backups after migration.
+
 ## Commands
 
 - `npm test` — Run Vitest unit & integration tests

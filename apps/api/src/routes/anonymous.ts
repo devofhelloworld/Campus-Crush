@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Message, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import {
   ANON_CHAT_RETENTION_DAYS,
@@ -12,7 +13,8 @@ import {
   type GenderOption,
   type RevealedIdentityDTO,
 } from '@campus-crush/shared';
-import { filterAnonymousText } from '../lib/anon-filter';
+import { claimViewOnce, encryptedMessageData, messageContent, registerChatDevice, sessionChatDevices, visibleMessageFilter } from '../lib/message-privacy';
+import { sealEvidence } from '../lib/report-evidence';
 import { AnonMatchQueue } from '../lib/anon-match';
 import { asyncHandler, HttpError } from '../middleware/error';
 import type { ChatHub } from '../ws';
@@ -21,26 +23,28 @@ const joinSchema = z.object({
   preference: z.enum(AnonPreferences),
 });
 
-const messageSchema = z.object({
-  body: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
-});
-
 const reportAnonSchema = z.object({
   category: z.enum(ReportCategories),
   description: z.string().trim().max(1500).optional(),
   messageId: z.string().trim().min(1).max(100).optional(),
   alsoBlock: z.boolean().optional(),
+  evidence: z.array(z.object({
+    id: z.string().min(1).max(100),
+    body: z.string().min(1).max(MESSAGE_MAX_LENGTH),
+    salt: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  })).max(20).optional(),
 });
 
 function toAnonMessage(
-  m: { id: string; sessionId: string; senderId: string; body: string; sentAt: Date },
-  viewerId: string
+  m: Message,
+  viewerId: string,
+  reveal = false,
 ): AnonMessageDTO {
   return {
     id: m.id,
     sessionId: m.sessionId,
     from: m.senderId === viewerId ? 'ME' : 'PARTNER',
-    body: m.body,
+    ...messageContent(m, reveal),
     sentAt: m.sentAt.toISOString(),
   };
 }
@@ -86,7 +90,7 @@ async function getActiveSession(db: PrismaClient, userId: string) {
       OR: [{ userAId: userId }, { userBId: userId }],
     },
     include: {
-      messages: { orderBy: [{ sentAt: 'asc' }, { id: 'asc' }], take: 100 },
+      messages: { where: visibleMessageFilter(), orderBy: [{ sentAt: 'desc' }, { id: 'desc' }], take: 100 },
     },
   });
 }
@@ -127,14 +131,24 @@ export function createAnonymousRouter(
         const isA = active.userAId === me;
         const partnerId = isA ? active.userBId : active.userAId;
         const bothRevealed = active.aRevealed && active.bRevealed;
+        const messages = active.messages.reverse().map((m) => toAnonMessage(m, me));
+        if (messages.some((message) => message.sealed?.senderPublicKey === null)) {
+          const devices = await db.chatDevice.findMany({ where: { userId: me, sessionId: null }, select: { id: true } });
+          const ownDevices = new Set(devices.map(({ id }) => id));
+          for (const message of messages) {
+            if (message.sealed?.senderPublicKey === null) {
+              message.sealed.boxes = message.sealed.boxes.filter(({ deviceId }) => ownDevices.has(deviceId));
+            }
+          }
+        }
 
-        res.json({
+        res.set('Cache-Control', 'no-store').json({
           status: 'MATCHED',
           sessionId: active.id,
           myRevealed: isA ? active.aRevealed : active.bRevealed,
           partnerRevealed: isA ? active.bRevealed : active.aRevealed,
           partnerIdentity: bothRevealed ? await loadIdentity(db, partnerId) : null,
-          messages: active.messages.map((m) => toAnonMessage(m, me)),
+          messages,
         });
         return;
       }
@@ -221,7 +235,29 @@ export function createAnonymousRouter(
     return { session, isA, partnerId };
   }
 
-  // ANO-3, ANO-5, ANO-8: Filter text for phone numbers & abusive words, persist, push without identity.
+  router.post('/anonymous/sessions/:id/devices', requireAuth, asyncHandler(async (req, res) => {
+    const me = req.authUser!.id;
+    const { session } = await requireActiveParticipant(req.params.id, me);
+    await registerChatDevice(db, me, session.id, req.body);
+    res.sendStatus(204);
+  }));
+
+  router.get('/anonymous/sessions/:id/devices', requireAuth, asyncHandler(async (req, res) => {
+    const me = req.authUser!.id;
+    const { session, partnerId } = await requireActiveParticipant(req.params.id, me);
+    res.json(await sessionChatDevices(db, session.id, me, partnerId));
+  }));
+
+  router.post('/anonymous/sessions/:id/messages/:messageId/view', requireAuth, asyncHandler(async (req, res) => {
+    const me = req.authUser!.id;
+    const { session, partnerId } = await requireActiveParticipant(req.params.id, me);
+    const deviceId = z.string().uuid().parse(req.body?.deviceId);
+    const message = await claimViewOnce(db, session.id, req.params.messageId, me, deviceId);
+    res.set('Cache-Control', 'no-store').json({ message: toAnonMessage(message, me, true) });
+    chatHub?.sendToUsers([me, partnerId], { type: 'message_viewed', sessionId: session.id, messageId: message.id });
+  }));
+
+  // Clients filter and encrypt content before sending it to the server.
   router.post(
     '/anonymous/sessions/:id/messages',
     requireAuth,
@@ -231,13 +267,9 @@ export function createAnonymousRouter(
         throw new HttpError(429, 'RATE_LIMITED', 'Sending too fast. Please slow down.');
       }
 
-      const { body } = messageSchema.parse(req.body);
       const { session, partnerId } = await requireActiveParticipant(req.params.id, me);
-
-      const { text, filtered } = filterAnonymousText(body);
-      const created = await db.message.create({
-        data: { sessionId: session.id, senderId: me, body: text },
-      });
+      const data = await encryptedMessageData(db, session.id, session.id, me, partnerId, req.body);
+      const created = await db.message.create({ data });
 
       chatHub?.sendToUsers([me], { type: 'anon_message', message: toAnonMessage(created, me) });
       chatHub?.sendToUsers([partnerId], {
@@ -245,7 +277,7 @@ export function createAnonymousRouter(
         message: toAnonMessage(created, partnerId),
       });
 
-      res.status(201).json({ message: toAnonMessage(created, me), filtered });
+      res.status(201).json({ message: toAnonMessage(created, me) });
     })
   );
 
@@ -362,20 +394,45 @@ export function createAnonymousRouter(
       const me = req.authUser!.id;
       const input = reportAnonSchema.parse(req.body);
       const { session, partnerId } = await requireActiveParticipant(req.params.id, me);
+      const submitted = input.evidence ?? [];
+      const eligible = submitted.length ? await db.message.findMany({
+        where: {
+          sessionId: session.id,
+          senderId: partnerId,
+          id: { in: submitted.map(({ id }) => id) },
+          ...visibleMessageFilter(),
+        },
+        select: { id: true, encrypted: true, body: true, evidenceCommitment: true },
+      }) : [];
+      const eligibleById = new Map(eligible.map((message) => [message.id, message]));
+      const evidence = submitted.filter(({ id, body, salt }) => {
+        const original = eligibleById.get(id);
+        if (!original) return false;
+        if (!original.encrypted) return original.body === body;
+        if (!salt || !original.evidenceCommitment) return false;
+        const supplied = createHash('sha256').update(JSON.stringify([session.id, id, body, salt])).digest('hex');
+        return supplied === original.evidenceCommitment;
+      }).map(({ id, body }) => ({ id, body }));
+      if (evidence.length !== submitted.length) {
+        throw new HttpError(409, 'EVIDENCE_CHANGED', 'Some shared messages expired or could not be verified. Refresh or submit without those messages.');
+      }
 
       const isUrgent = UrgentReportCategories.includes(input.category);
       const urgentDeadlineAt = isUrgent
         ? new Date(Date.now() + URGENT_REPORT_SLA_HOURS * 60 * 60 * 1000)
         : null;
 
+      const reportId = randomUUID();
       await db.$transaction(async (tx) => {
         await tx.report.create({
           data: {
+            id: reportId,
             reporterId: me,
             targetType: input.messageId ? 'MESSAGE' : 'PROFILE',
             targetId: input.messageId ?? partnerId,
             category: input.category,
             description: `[anon_session:${session.id}] ${input.description || ''}`.trim(),
+            evidence: evidence.length ? sealEvidence(evidence, session.id, reportId) : undefined,
             isUrgent,
             urgentDeadlineAt,
           },
@@ -396,9 +453,7 @@ export function createAnonymousRouter(
       chatHub?.sendToUsers([partnerId], { type: 'anon_partner_left', sessionId: session.id });
       res.status(201).json({
         status: 'IDLE',
-        message: isUrgent
-          ? 'Urgent report submitted and chat log preserved for review.'
-          : 'Report submitted and chat log preserved for moderation.',
+        message: isUrgent ? 'Urgent report submitted for review.' : 'Report submitted for moderation.',
       });
     })
   );

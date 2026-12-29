@@ -94,7 +94,7 @@ export function createChatHub(db: PrismaClient): ChatHub {
   }
 
   function attach(server: http.Server) {
-    wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+    wss = new WebSocketServer({ server, path: '/ws', maxPayload: 192 * 1024 });
 
     wss.on('connection', async (ws, req) => {
       // CSWSH check (NFR-5): verify Origin when present.
@@ -161,8 +161,8 @@ export function createChatHub(db: PrismaClient): ChatHub {
         }
 
         if (parsed.type === 'send_message') {
-          if (typeof parsed.sessionId !== 'string' || typeof parsed.body !== 'string') {
-            sendJson(ws, { type: 'error', code: 'INVALID_EVENT', message: 'Missing sessionId or body.' });
+          if (typeof parsed.sessionId !== 'string' || !parsed.message) {
+            sendJson(ws, { type: 'error', code: 'INVALID_EVENT', message: 'Missing encrypted message.' });
             return;
           }
           if (isRateLimited(userId)) {
@@ -171,7 +171,7 @@ export function createChatHub(db: PrismaClient): ChatHub {
           }
 
           try {
-            const { message, recipientId } = await sendFriendMessage(db, parsed.sessionId, userId, parsed.body);
+            const { message, recipientId } = await sendFriendMessage(db, parsed.sessionId, userId, parsed.message);
             sendToUsers([userId, recipientId], {
               type: 'message',
               message,
