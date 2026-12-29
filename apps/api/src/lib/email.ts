@@ -16,7 +16,7 @@ export interface EmailService {
 
 export class ConsoleEmailService implements EmailService {
   async sendOtp(to: string, code: string, purpose: OtpPurpose): Promise<void> {
-    const label = purpose === 'SIGNUP' ? 'Verify your campus email' : 'Sign in to Campus Crush';
+    const label = purpose === 'SIGNUP' ? 'Verify your campus email' : 'Sign in to Mutual';
     console.log(
       `[EMAIL:CONSOLE] To: ${to} | Subject: ${label} | Code: ${code} (expires in ${OTP_TTL_MINUTES} min)`
     );
@@ -42,8 +42,8 @@ export class SmtpEmailService implements EmailService {
   async sendOtp(to: string, code: string, purpose: OtpPurpose): Promise<void> {
     const subject =
       purpose === 'SIGNUP'
-        ? 'Your Campus Crush verification code'
-        : 'Your Campus Crush sign-in code';
+        ? 'Your Mutual verification code'
+        : 'Your Mutual sign-in code';
     const text = [
       `Your one-time code is: ${code}`,
       '',

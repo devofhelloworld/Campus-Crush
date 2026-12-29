@@ -1,4 +1,4 @@
-# Campus Crush (v1.0 — M1–M5 Complete)
+# Mutual (v1.0 — M1–M5 Complete)
 
 Privacy-first social platform for verified college students (18+). Built from [`docs/SRS.md`](docs/SRS.md) as a TypeScript monorepo.
 

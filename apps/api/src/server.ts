@@ -10,7 +10,7 @@ const server = http.createServer(app);
 chatHub.attach(server);
 
 server.listen(env.port, () => {
-  console.log(`Campus Crush API + WS listening on http://localhost:${env.port}`);
+  console.log(`Mutual API + WS listening on http://localhost:${env.port}`);
 });
 
 async function shutdown() {

@@ -1,26 +1,58 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useAuth } from './AuthProvider';
+import { Avatar } from './Avatar';
+import {
+  BellIcon,
+  ChatIcon,
+  HomeIcon,
+  LogOutIcon,
+  MaskIcon,
+  MutualMark,
+  RoseIcon,
+  SearchIcon,
+  ShieldIcon,
+  UserIcon,
+  UsersIcon,
+} from './Icons';
+
+const DESKTOP_NAV = [
+  { href: '/home', label: 'Home', Icon: HomeIcon },
+  { href: '/search', label: 'People', Icon: SearchIcon },
+  { href: '/friends', label: 'Friends', Icon: UsersIcon },
+  { href: '/chat', label: 'Chat', Icon: ChatIcon },
+  { href: '/anonymous', label: 'Anon', Icon: MaskIcon },
+  { href: '/crushes', label: 'Crushes', Icon: RoseIcon, isCrush: true },
+];
+
+const MOBILE_BOTTOM_NAV = [
+  { href: '/home', label: 'Home', Icon: HomeIcon },
+  { href: '/search', label: 'People', Icon: SearchIcon },
+  { href: '/chat', label: 'Chat', Icon: ChatIcon },
+  { href: '/anonymous', label: 'Anon', Icon: MaskIcon },
+  { href: '/crushes', label: 'Crushes', Icon: RoseIcon, isCrush: true },
+];
 
 export function Navbar() {
   const { user, loading, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
-  const [hasUnread, setHasUnread] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   const checkUnread = useCallback(async () => {
     if (!user) {
-      setHasUnread(false);
+      setUnreadCount(0);
       return;
     }
     try {
       const res = await api<{ unreadCount: number }>('/api/notifications');
-      setHasUnread(res.unreadCount > 0);
+      setUnreadCount(res.unreadCount);
     } catch {
       // Ignore transient errors in nav indicator.
     }
@@ -42,12 +74,15 @@ export function Navbar() {
     };
   }, [user, checkUnread]);
 
-  const linkClass = (href: string, mobile = false) =>
-    `${mobile ? 'w-full' : 'whitespace-nowrap'} rounded-md px-2.5 py-2 lg:py-1.5 text-sm transition ${
-      pathname === href
-        ? 'bg-[#fdf2f4] font-medium text-[#c83e59]'
-        : 'text-[#4a4850] hover:bg-[#f4f1ed] hover:text-[#1a1a1f]'
-    }`;
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   async function handleLogout() {
     setMenuOpen(false);
@@ -55,70 +90,194 @@ export function Navbar() {
     router.push('/');
   }
 
-  const navLinks = (mobile = false) => (
-    <>
-      <Link href="/home" className={linkClass('/home', mobile)}>Home</Link>
-      <Link href="/friends" className={linkClass('/friends', mobile)}>Friends</Link>
-      <Link href="/chat" className={linkClass('/chat', mobile)}>Chat</Link>
-      <Link href="/anonymous" className={linkClass('/anonymous', mobile)}>Anonymous</Link>
-      <Link href="/crushes" className={linkClass('/crushes', mobile)}>Crushes</Link>
-      <Link href="/notifications" className={`${linkClass('/notifications', mobile)} inline-flex items-center gap-1.5`}>
-        <span>Alerts</span>
-        {hasUnread && <span aria-label="Unread alerts" className="h-2 w-2 rounded-full bg-red-500" />}
-      </Link>
-      <Link href="/search" className={linkClass('/search', mobile)}>People</Link>
-      <Link href="/profile" className={linkClass('/profile', mobile)}>Profile</Link>
-      <Link href="/safety" className={linkClass('/safety', mobile)}>Safety</Link>
-      {user?.role === 'ADMIN' && (
-        <Link href="/admin" className={linkClass('/admin', mobile)}>Admin</Link>
-      )}
-      <button
-        onClick={handleLogout}
-        className={`${mobile ? 'w-full text-left' : 'ml-1'} rounded-md px-2.5 py-2 lg:py-1.5 text-sm text-[#5d5b63] hover:bg-[#f4f1ed]`}
-      >
-        Log out
-      </button>
-    </>
-  );
+  const isCrushRoute = pathname === '/crushes';
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#e6e1db] bg-[#faf9f7]/95 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:px-4">
-        <Link href={user ? '/home' : '/'} className="flex items-center gap-2 font-semibold tracking-tight">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#c83e59]" />
-          <span>Campus Crush</span>
-        </Link>
+    <>
+      <header
+        data-app-header
+        className={`sticky top-0 z-30 border-b backdrop-blur-md transition-colors ${
+          isCrushRoute
+            ? 'border-[#efc8d2]/80 bg-[#fdf7f9]/90'
+            : 'border-[#e2ddd4]/90 bg-[#f5f3ee]/88'
+        }`}
+      >
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 md:h-15">
+          <Link
+            href={user ? '/home' : '/'}
+            className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-[#171614]"
+          >
+            <MutualMark className="h-5 w-7" />
+            <span>Mutual</span>
+          </Link>
 
-        {!loading &&
-          (user ? (
-            <>
-              <nav className="hidden items-center gap-0.5 lg:flex">{navLinks(false)}</nav>
-              <button
-                type="button"
-                aria-label="Toggle menu"
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen((o) => !o)}
-                className="relative inline-flex items-center gap-1.5 rounded-lg border border-[#e6e1db] bg-white px-3 py-1.5 text-sm font-medium lg:hidden"
-              >
-                {hasUnread && (
-                  <span aria-label="Unread alerts" className="h-2 w-2 rounded-full bg-red-500" />
-                )}
-                <span>{menuOpen ? 'Close' : 'Menu'}</span>
-              </button>
-            </>
-          ) : (
-            <nav className="flex items-center gap-1.5">
-              <Link href="/login" className={linkClass('/login')}>Log in</Link>
-              <Link href="/signup" className="btn-primary py-1.5 text-sm">Sign up</Link>
-            </nav>
-          ))}
-      </div>
+          {!loading &&
+            (user ? (
+              <>
+                {/* Desktop primary nav */}
+                <nav
+                  aria-label="Primary"
+                  className="hidden items-center gap-1 rounded-2xl border border-[#e2ddd4]/80 bg-white/75 p-1 md:flex"
+                >
+                  {DESKTOP_NAV.map(({ href, label, Icon, isCrush }) => {
+                    const active = pathname === href || (href !== '/home' && pathname.startsWith(href));
+                    const activeClass = isCrush
+                      ? 'bg-[#fdf1f4] text-[#b82f52] border-[#efc8d2]'
+                      : 'bg-[#171614] text-white border-[#171614]';
+                    const idleClass = isCrush
+                      ? 'border-transparent text-[#6e6a61] hover:bg-[#fdf1f4]/70 hover:text-[#b82f52]'
+                      : 'border-transparent text-[#4a4741] hover:bg-[#eeebe4] hover:text-[#171614]';
+                    return (
+                      <Link
+                        key={href}
+                        href={href}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition-all ${
+                          active ? activeClass : idleClass
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" />
+                        <span>{label}</span>
+                      </Link>
+                    );
+                  })}
+                </nav>
 
-      {user && menuOpen && (
-        <nav className="flex flex-col gap-0.5 border-t border-[#e6e1db] bg-[#faf9f7] px-3 py-2 sm:px-4 lg:hidden">
-          {navLinks(true)}
+                {/* Right controls */}
+                <div className="flex items-center gap-2">
+                  <Link
+                    href="/notifications"
+                    aria-label={unreadCount > 0 ? `Alerts (${unreadCount} unread)` : 'Alerts'}
+                    className={`relative inline-flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                      pathname === '/notifications'
+                        ? 'border-[#171614] bg-[#171614] text-white'
+                        : 'border-[#e2ddd4] bg-white text-[#4a4741] hover:border-[#cbc4b8] hover:text-[#171614]'
+                    }`}
+                  >
+                    <BellIcon className="h-[18px] w-[18px]" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#14533c] px-1 font-mono text-[10px] font-semibold text-white ring-2 ring-[#f5f3ee]">
+                        {unreadCount > 9 ? '9+' : unreadCount}
+                      </span>
+                    )}
+                  </Link>
+
+                  <div className="relative" ref={menuRef}>
+                    <button
+                      type="button"
+                      onClick={() => setMenuOpen((o) => !o)}
+                      aria-label="Account menu"
+                      aria-expanded={menuOpen}
+                      className="flex items-center gap-2 rounded-xl border border-[#e2ddd4] bg-white p-1 pr-2.5 text-sm font-medium text-[#171614] transition hover:border-[#cbc4b8]"
+                    >
+                      <Avatar name={user.name} src={user.photoUrl} size="xs" />
+                      <span className="hidden max-w-[100px] truncate text-[13px] lg:inline">
+                        {user.name.split(' ')[0]}
+                      </span>
+                    </button>
+
+                    {menuOpen && (
+                      <div className="animate-rise absolute right-0 mt-2 w-56 overflow-hidden rounded-2xl border border-[#e2ddd4] bg-white p-1.5 shadow-[0_16px_40px_-16px_rgba(23,22,20,0.2)]">
+                        <div className="border-b border-[#ece8e0] px-3 py-2.5">
+                          <p className="truncate text-sm font-semibold text-[#171614]">{user.name}</p>
+                          <p className="truncate text-[11px] text-[#6e6a61]">{user.campus.name}</p>
+                        </div>
+                        <div className="py-1">
+                          <Link
+                            href="/profile"
+                            className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-[#4a4741] hover:bg-[#f5f3ee] hover:text-[#171614]"
+                          >
+                            <UserIcon className="h-4 w-4" />
+                            <span>Profile &amp; privacy</span>
+                          </Link>
+                          <Link
+                            href="/friends"
+                            className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-[#4a4741] hover:bg-[#f5f3ee] hover:text-[#171614] md:hidden"
+                          >
+                            <UsersIcon className="h-4 w-4" />
+                            <span>Friends &amp; sharing</span>
+                          </Link>
+                          <Link
+                            href="/safety"
+                            className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-[#4a4741] hover:bg-[#f5f3ee] hover:text-[#171614]"
+                          >
+                            <ShieldIcon className="h-4 w-4" />
+                            <span>Safety &amp; blocks</span>
+                          </Link>
+                          {user.role === 'ADMIN' && (
+                            <Link
+                              href="/admin"
+                              className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-[#14533c] hover:bg-[#e8f2ec]"
+                            >
+                              <ShieldIcon className="h-4 w-4" />
+                              <span>Admin console</span>
+                            </Link>
+                          )}
+                        </div>
+                        <div className="border-t border-[#ece8e0] pt-1">
+                          <button
+                            onClick={handleLogout}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
+                          >
+                            <LogOutIcon className="h-4 w-4" />
+                            <span>Log out</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <nav className="flex items-center gap-2">
+                <Link href="/login" className="btn-ghost py-2 text-sm">
+                  Log in
+                </Link>
+                <Link href="/signup" className="btn-primary py-2 text-sm">
+                  Join campus
+                </Link>
+              </nav>
+            ))}
+        </div>
+      </header>
+
+      {/* Mobile thumb-friendly bottom tab bar */}
+      {user && (
+        <nav
+          data-app-bottom-nav
+          aria-label="Mobile navigation"
+          className={`fixed inset-x-0 bottom-0 z-30 border-t px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden ${
+            isCrushRoute
+              ? 'border-[#efc8d2] bg-[#fdf7f9]/95'
+              : 'border-[#e2ddd4] bg-[#ffffff]/95'
+          }`}
+        >
+          <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
+            {MOBILE_BOTTOM_NAV.map(({ href, label, Icon, isCrush }) => {
+              const active = pathname === href || (href !== '/home' && pathname.startsWith(href));
+              const activeColor = isCrush ? 'text-[#b82f52]' : 'text-[#14533c]';
+              const activeBg = isCrush ? 'bg-[#fdf1f4]' : 'bg-[#e8f2ec]';
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition ${
+                    active ? `${activeColor}` : 'text-[#6e6a61]'
+                  }`}
+                >
+                  <span
+                    className={`flex h-7 w-11 items-center justify-center rounded-full transition ${
+                      active ? activeBg : ''
+                    }`}
+                  >
+                    <Icon className="h-[18px] w-[18px]" />
+                  </span>
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
+          </div>
         </nav>
       )}
-    </header>
+    </>
   );
 }

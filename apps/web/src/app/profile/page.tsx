@@ -10,6 +10,14 @@ import {
 } from '@campus-crush/shared';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/components/AuthProvider';
+import { Avatar } from '@/components/Avatar';
+import {
+  CheckIcon,
+  EyeIcon,
+  EyeOffIcon,
+  ShieldIcon,
+  TrashIcon,
+} from '@/components/Icons';
 
 const FIELD_LABELS: Record<ProfileFieldName, string> = {
   photoUrl: 'Photo',
@@ -103,7 +111,7 @@ export default function ProfilePage() {
         }),
       });
       setUser(res.profile);
-      setMessage('Profile saved.');
+      setMessage('Profile & privacy settings saved.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not save profile.');
     } finally {
@@ -130,117 +138,297 @@ export default function ProfilePage() {
   }
 
   if (loading || !user) {
-    return <p className="py-12 text-center text-sm text-[#5d5b63]">Loading…</p>;
+    return <div className="mx-auto h-96 max-w-2xl animate-pulse rounded-3xl border border-[#e2ddd4] bg-white/70" />;
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <form onSubmit={handleSave} className="card space-y-4">
-        <div>
-          <h1 className="text-xl font-semibold">Profile &amp; visibility</h1>
-          <p className="text-xs text-[#5d5b63]">
-            Campus: <strong>{user.campus.name}</strong> ({user.email}) — assigned automatically and cannot be edited.
-          </p>
-        </div>
+    <div className="animate-rise mx-auto max-w-2xl space-y-6">
+      {/* Editorial Identity Header with Live Visibility Meter */}
+      <section className="relative overflow-hidden rounded-3xl border border-[#c3ddd0] bg-gradient-to-br from-[#e8f2ec]/80 via-white to-[#f4f9f6] p-5 sm:p-6">
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <Avatar name={name || user.name} src={photoUrl || null} size="lg" />
+            <div className="min-w-0">
+              <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#14533c]">
+                <ShieldIcon className="h-3.5 w-3.5" />
+                <span>{user.campus.name} · Locked</span>
+              </div>
+              <h1 className="mt-0.5 truncate text-2xl font-bold tracking-tight text-[#171614]">
+                Profile &amp; privacy
+              </h1>
+              <p className="truncate text-xs text-[#6e6a61]">{user.email}</p>
+            </div>
+          </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="label" htmlFor="p-name">Name *</label>
-            <input id="p-name" className="input" required minLength={2} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-branch">Branch</label>
-            <input id="p-branch" className="input" placeholder="e.g. CSE" value={branch} onChange={(e) => setBranch(e.target.value)} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-year">Year</label>
-            <select id="p-year" className="input" value={year} onChange={(e) => setYear(e.target.value)}>
-              <option value="">Not set</option>
-              {[1, 2, 3, 4, 5, 6].map((y) => <option key={y} value={y}>Year {y}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="label" htmlFor="p-gender">Gender (optional)</label>
-            <select id="p-gender" className="input" value={gender} onChange={(e) => setGender(e.target.value as GenderOption | '')}>
-              <option value="">Not set</option>
-              {GenderOptions.map((g) => <option key={g} value={g}>{g.replaceAll('_', ' ')}</option>)}
-            </select>
+          <div className="rounded-2xl border border-[#c3ddd0] bg-white/90 px-3.5 py-2.5 text-right">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#14533c]">
+              {visibleFields.length}/8 default visible
+            </p>
+            <div className="mt-1.5 flex items-center justify-end gap-1" aria-hidden="true">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <span
+                  key={i}
+                  className={`h-2 w-2 rounded-full transition-colors ${
+                    i < visibleFields.length ? 'bg-[#14533c]' : 'bg-[#e2ddd4]'
+                  }`}
+                />
+              ))}
+            </div>
           </div>
         </div>
+      </section>
 
-        <div>
-          <label className="label" htmlFor="p-photo">Photo URL (https:// only)</label>
-          <input id="p-photo" className="input" type="url" placeholder="https://..." value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} />
-        </div>
-        <div>
-          <label className="label" htmlFor="p-interests">Interests (comma-separated)</label>
-          <input id="p-interests" className="input" placeholder="Music, Robotics, Football" value={interests} onChange={(e) => setInterests(e.target.value)} />
-        </div>
-        <div>
-          <label className="label" htmlFor="p-bio">Bio</label>
-          <textarea id="p-bio" className="input min-h-[80px]" maxLength={400} value={bio} onChange={(e) => setBio(e.target.value)} />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="label" htmlFor="p-phone">Phone</label>
-            <input id="p-phone" className="input" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      <form onSubmit={handleSave} className="space-y-6">
+        {/* Section 1: Details */}
+        <section className="card space-y-4">
+          <div className="flex items-center justify-between border-b border-[#ece8e0] pb-3">
+            <h2 className="font-display text-lg font-bold text-[#171614]">About you</h2>
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#14533c]">
+              01 · Identity
+            </span>
           </div>
-          <div>
-            <label className="label" htmlFor="p-ig">Instagram URL</label>
-            <input id="p-ig" className="input" type="url" placeholder="https://instagram.com/..." value={instagram} onChange={(e) => setInstagram(e.target.value)} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="p-name">Display name *</label>
+              <input
+                id="p-name"
+                className="input"
+                required
+                minLength={2}
+                maxLength={80}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="p-branch">Branch</label>
+              <input
+                id="p-branch"
+                className="input"
+                placeholder="e.g. CSE"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="p-year">Year</label>
+              <select id="p-year" className="input" value={year} onChange={(e) => setYear(e.target.value)}>
+                <option value="">Not set</option>
+                {[1, 2, 3, 4, 5, 6].map((y) => (
+                  <option key={y} value={y}>Year {y}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label" htmlFor="p-gender">Gender (optional)</label>
+              <select
+                id="p-gender"
+                className="input"
+                value={gender}
+                onChange={(e) => setGender(e.target.value as GenderOption | '')}
+              >
+                <option value="">Not set</option>
+                {GenderOptions.map((g) => (
+                  <option key={g} value={g}>{g.replaceAll('_', ' ')}</option>
+                ))}
+              </select>
+            </div>
           </div>
-          <div>
-            <label className="label" htmlFor="p-li">LinkedIn URL</label>
-            <input id="p-li" className="input" type="url" placeholder="https://linkedin.com/in/..." value={linkedin} onChange={(e) => setLinkedin(e.target.value)} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-gh">GitHub URL</label>
-            <input id="p-gh" className="input" type="url" placeholder="https://github.com/..." value={github} onChange={(e) => setGithub(e.target.value)} />
-          </div>
-        </div>
 
-        <div className="border-t border-[#e6e1db] pt-4">
-          <h2 className="text-sm font-semibold">Visibility settings</h2>
-          <p className="mt-0.5 text-xs text-[#5d5b63]">
-            All optional fields are hidden by default. Check only what other campus students may see.
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {(Object.keys(FIELD_LABELS) as ProfileFieldName[]).map((field) => (
-              <label key={field} className="flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={visibleFields.includes(field)} onChange={() => toggleField(field)} />
-                <span>{FIELD_LABELS[field]}</span>
-              </label>
-            ))}
-          </div>
-          <label className="mt-4 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={isSearchable} onChange={(e) => setIsSearchable(e.target.checked)} />
-            <span>Allow my profile to appear in campus search</span>
-          </label>
-          <label className="mt-2 flex items-center gap-2 text-sm">
+          <div>
+            <label className="label" htmlFor="p-photo">Photo URL (https:// only)</label>
             <input
-              type="checkbox"
-              checked={emailNotificationsEnabled}
-              onChange={(e) => setEmailNotificationsEnabled(e.target.checked)}
+              id="p-photo"
+              className="input"
+              type="url"
+              placeholder="https://..."
+              value={photoUrl}
+              onChange={(e) => setPhotoUrl(e.target.value)}
             />
-            <span>Email notifications for matches (security emails are always sent)</span>
-          </label>
-        </div>
+          </div>
+          <div>
+            <label className="label" htmlFor="p-interests">Interests (comma-separated)</label>
+            <input
+              id="p-interests"
+              className="input"
+              placeholder="Design, Badminton, Synth, Robotics"
+              value={interests}
+              onChange={(e) => setInterests(e.target.value)}
+            />
+          </div>
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="label" htmlFor="p-bio">Bio</label>
+              <span className="font-mono text-[10px] text-[#969187]">{bio.length}/400</span>
+            </div>
+            <textarea
+              id="p-bio"
+              className="input min-h-[88px]"
+              maxLength={400}
+              placeholder="A short note about yourself…"
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+            />
+          </div>
+        </section>
 
-        {message && <p className="text-xs text-emerald-700">{message}</p>}
-        {error && <p className="text-xs text-red-600">{error}</p>}
-        <button type="submit" disabled={saving} className="btn-primary">
-          {saving ? 'Saving…' : 'Save changes'}
-        </button>
+        {/* Section 2: Contact & Socials */}
+        <section className="card space-y-4">
+          <div className="flex items-start justify-between gap-2 border-b border-[#ece8e0] pb-3">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#171614] sm:text-lg">Contact &amp; links</h2>
+              <p className="hidden text-xs text-[#6e6a61] sm:block">Hidden by default unless enabled below or via friend presets.</p>
+            </div>
+            <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#14533c]">
+              02 · Contact
+            </span>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="p-phone">Phone</label>
+              <input id="p-phone" className="input" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </div>
+            <div>
+              <label className="label" htmlFor="p-ig">Instagram URL</label>
+              <input
+                id="p-ig"
+                className="input"
+                type="url"
+                placeholder="https://instagram.com/..."
+                value={instagram}
+                onChange={(e) => setInstagram(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="p-li">LinkedIn URL</label>
+              <input
+                id="p-li"
+                className="input"
+                type="url"
+                placeholder="https://linkedin.com/in/..."
+                value={linkedin}
+                onChange={(e) => setLinkedin(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="p-gh">GitHub URL</label>
+              <input
+                id="p-gh"
+                className="input"
+                type="url"
+                placeholder="https://github.com/..."
+                value={github}
+                onChange={(e) => setGithub(e.target.value)}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Section 3: Privacy Visibility Matrix */}
+        <section className="card space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ece8e0] pb-3">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#171614] sm:text-lg">Default visibility</h2>
+              <p className="hidden text-xs text-[#6e6a61] sm:block">
+                Tap any field to toggle whether campus search users can see it.
+              </p>
+            </div>
+            <span className="rounded-full border border-[#c3ddd0] bg-[#e8f2ec] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#14533c]">
+              03 · {visibleFields.length}/8 visible
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {(Object.keys(FIELD_LABELS) as ProfileFieldName[]).map((field) => {
+              const active = visibleFields.includes(field);
+              return (
+                <button
+                  key={field}
+                  type="button"
+                  onClick={() => toggleField(field)}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition ${
+                    active
+                      ? 'border-[#c3ddd0] bg-[#e8f2ec] text-[#14533c]'
+                      : 'border-[#e2ddd4] bg-[#faf9f6] text-[#6e6a61] hover:border-[#cbc4b8]'
+                  }`}
+                >
+                  <span className="truncate">{FIELD_LABELS[field]}</span>
+                  {active ? (
+                    <EyeIcon className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <EyeOffIcon className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-3 border-t border-[#ece8e0] pt-4">
+            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[#ece8e0] bg-[#faf9f6] p-3.5">
+              <div>
+                <p className="text-sm font-medium text-[#171614]">Appear in campus search</p>
+                <p className="text-xs text-[#6e6a61]">Allow verified peers at your campus to find you.</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={isSearchable}
+                onChange={(e) => setIsSearchable(e.target.checked)}
+                className="h-4 w-4 accent-[#14533c]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[#ece8e0] bg-[#faf9f6] p-3.5">
+              <div>
+                <p className="text-sm font-medium text-[#171614]">Match email notifications</p>
+                <p className="text-xs text-[#6e6a61]">Security &amp; moderation emails are always sent.</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={emailNotificationsEnabled}
+                onChange={(e) => setEmailNotificationsEnabled(e.target.checked)}
+                className="h-4 w-4 accent-[#14533c]"
+              />
+            </label>
+          </div>
+
+          {message && (
+            <p className="alert-success">
+              <CheckIcon className="h-4 w-4 shrink-0" />
+              <span>{message}</span>
+            </p>
+          )}
+          {error && <p className="alert-error">{error}</p>}
+
+          <div className="flex justify-end">
+            <button type="submit" disabled={saving} className="btn-pine w-full py-3 sm:w-auto sm:px-7">
+              {saving ? 'Saving…' : 'Save changes'}
+            </button>
+          </div>
+        </section>
       </form>
 
-      <form onSubmit={handleDelete} className="card border-red-200 space-y-3">
-        <h2 className="text-base font-semibold text-red-700">Delete account</h2>
-        <p className="text-xs text-[#5d5b63]">
-          Permanently deletes your account, profile, sessions, and personal data. Type <strong>DELETE</strong> to confirm.
+      {/* Danger Zone */}
+      <form onSubmit={handleDelete} className="card space-y-3 border-red-200 bg-red-50/40">
+        <div className="flex items-center gap-2 text-red-700">
+          <TrashIcon className="h-4 w-4" />
+          <h2 className="font-display text-base font-bold">Danger zone — Delete account</h2>
+        </div>
+        <p className="text-xs leading-relaxed text-[#6e6a61]">
+          Permanently removes your account, profile, sessions, and personal data. Type{' '}
+          <strong className="font-mono text-[#171614]">DELETE</strong> to confirm.
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input className="input sm:max-w-[200px]" placeholder="Type DELETE" value={deleteText} onChange={(e) => setDeleteText(e.target.value)} />
-          <button type="submit" disabled={deleting || deleteText !== 'DELETE'} className="btn-danger">
+          <input
+            className="input font-mono sm:max-w-[200px]"
+            placeholder="Type DELETE"
+            value={deleteText}
+            onChange={(e) => setDeleteText(e.target.value)}
+          />
+          <button
+            type="submit"
+            disabled={deleting || deleteText !== 'DELETE'}
+            className="btn-danger"
+          >
             {deleting ? 'Deleting…' : 'Delete my account'}
           </button>
         </div>

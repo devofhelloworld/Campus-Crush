@@ -185,8 +185,8 @@ export function createCrushesRouter(
             emailService
               .sendSecurityNotice(
                 email,
-                'You have a mutual crush on Campus Crush!',
-                'Open Campus Crush to see your mutual match.'
+                'You have a mutual crush on Mutual!',
+                'Open Mutual to see your mutual match.'
               )
               .catch(() => {})
           )

@@ -144,80 +144,158 @@ export default function AdminPage() {
   }
 
   if (loading || !user || user.role !== 'ADMIN') {
-    return <p className="py-12 text-center text-sm text-[#5d5b63]">Loading…</p>;
+    return <div className="h-72 animate-pulse rounded-3xl border border-[#e2ddd4] bg-white/70" />;
   }
 
-  const tabClass = (t: Tab) =>
-    `rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t ? 'bg-[#c83e59] text-white' : 'bg-white border border-[#e6e1db] text-[#4a4850]'}`;
-
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Admin console</h1>
-        <div className="flex flex-wrap gap-2">
-          {(['reports', 'users', 'campuses', 'audit'] as Tab[]).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={tabClass(t)}>
-              {t === 'audit' ? 'Audit log' : t[0].toUpperCase() + t.slice(1)}
-            </button>
-          ))}
+    <div className="animate-rise space-y-5">
+      <section className="relative overflow-hidden rounded-3xl border border-[#2f363c] bg-[#1d2226] p-5 text-white sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 -right-12 h-48 w-48 rounded-full bg-[#14533c]/40 blur-3xl"
+        />
+        <div className="relative flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6dd3a6]">
+              Moderation console
+            </p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+              Admin dashboard
+            </h1>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(['reports', 'users', 'campuses', 'audit'] as Tab[]).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  tab === t
+                    ? 'bg-white text-[#171614]'
+                    : 'border border-white/15 bg-white/8 text-[#cfd6dc] hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                {t === 'audit' ? 'Audit log' : t[0].toUpperCase() + t.slice(1)}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      {notice && <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">{notice}</p>}
-      {error && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+        <div className="relative mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-2xl border border-white/10 bg-white/6 px-3.5 py-2.5">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-[#9ba5ad]">Reports</p>
+            <p className="mt-0.5 font-display text-lg font-bold">{reports.length}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/6 px-3.5 py-2.5">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-[#9ba5ad]">Urgent</p>
+            <p className="mt-0.5 font-display text-lg font-bold text-red-300">
+              {reports.filter((r) => r.isUrgent && r.status !== 'RESOLVED' && r.status !== 'DISMISSED').length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/6 px-3.5 py-2.5">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-[#9ba5ad]">Campuses</p>
+            <p className="mt-0.5 font-display text-lg font-bold">
+              {campuses.length > 0 ? campuses.length : '—'}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/6 px-3.5 py-2.5">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-[#9ba5ad]">Users</p>
+            <p className="mt-0.5 font-display text-lg font-bold">
+              {users.length > 0 ? users.length : '—'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {notice && <p className="alert-success">{notice}</p>}
+      {error && <p className="alert-error">{error}</p>}
 
       {tab === 'reports' && (
         <div className="space-y-3">
-          {reports.length === 0 ? <p className="card text-sm text-[#5d5b63]">No reports yet.</p> : reports.map((r) => (
-            <div key={r.id} className="card space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {r.isUrgent && <span className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-medium text-white">URGENT</span>}
-                  <span className="font-semibold text-sm">{r.category}</span>
-                  <span className="rounded bg-[#f4f1ed] px-2 py-0.5 text-[11px]">{r.status}</span>
+          {reports.length === 0 ? (
+            <p className="card py-10 text-center text-sm text-[#6e6a61]">No reports yet.</p>
+          ) : (
+            reports.map((r) => (
+              <div key={r.id} className="card space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {r.isUrgent && (
+                      <span className="rounded-full bg-red-600 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-white">
+                        URGENT
+                      </span>
+                    )}
+                    <span className="font-display text-sm font-bold text-[#171614]">{r.category}</span>
+                    <span className="rounded-full border border-[#e2ddd4] bg-[#f5f3ee] px-2.5 py-0.5 font-mono text-[10px] text-[#4a4741]">
+                      {r.status}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-[#6e6a61]">
+                    {new Date(r.createdAt).toLocaleString()}
+                  </span>
                 </div>
-                <span className="text-xs text-[#5d5b63]">{new Date(r.createdAt).toLocaleString()}</span>
+                <p className="font-mono text-[11px] text-[#6e6a61]">
+                  Target: {r.targetType} ({r.targetId}) · Reporter: {r.reporter?.email ?? 'Deleted user'}
+                </p>
+                {r.description && <p className="text-sm text-[#4a4741]">{r.description}</p>}
+                {r.urgentDeadlineAt && (
+                  <p className="font-mono text-[11px] font-medium text-red-700">
+                    SLA deadline: {new Date(r.urgentDeadlineAt).toLocaleString()}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button onClick={() => updateReport(r.id, 'UNDER_REVIEW')} className="btn-secondary py-1.5 px-3 text-xs">
+                    Mark reviewing
+                  </button>
+                  <button onClick={() => updateReport(r.id, 'RESOLVED')} className="btn-pine py-1.5 px-3 text-xs">
+                    Resolve
+                  </button>
+                  <button onClick={() => updateReport(r.id, 'DISMISSED')} className="btn-secondary py-1.5 px-3 text-xs">
+                    Dismiss
+                  </button>
+                </div>
               </div>
-              <p className="text-xs text-[#5d5b63]">
-                Target: {r.targetType} ({r.targetId}) · Reporter: {r.reporter?.email ?? 'Deleted user'}
-              </p>
-              {r.description && <p className="text-sm">{r.description}</p>}
-              {r.urgentDeadlineAt && (
-                <p className="text-xs text-red-700">SLA deadline: {new Date(r.urgentDeadlineAt).toLocaleString()}</p>
-              )}
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button onClick={() => updateReport(r.id, 'UNDER_REVIEW')} className="btn-secondary py-1 text-xs">Mark reviewing</button>
-                <button onClick={() => updateReport(r.id, 'RESOLVED')} className="btn-primary py-1 text-xs">Resolve</button>
-                <button onClick={() => updateReport(r.id, 'DISMISSED')} className="btn-secondary py-1 text-xs">Dismiss</button>
-              </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       )}
 
       {tab === 'users' && (
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[540px] text-left text-xs">
-            <thead className="border-b border-[#e6e1db] text-[#5d5b63]">
+        <div className="card overflow-x-auto p-0">
+          <table className="w-full min-w-[560px] text-left text-xs">
+            <thead className="border-b border-[#ece8e0] bg-[#faf9f6] font-mono text-[10px] uppercase tracking-wider text-[#6e6a61]">
               <tr>
-                <th className="py-2 pr-3">Name</th>
-                <th className="py-2 pr-3">Email</th>
-                <th className="py-2 pr-3">Status</th>
-                <th className="py-2 pr-3">Warnings</th>
-                <th className="py-2">Actions</th>
+                <th className="py-3 pl-5 pr-3">Name</th>
+                <th className="py-3 pr-3">Email</th>
+                <th className="py-3 pr-3">Status</th>
+                <th className="py-3 pr-3">Warnings</th>
+                <th className="py-3 pr-5">Actions</th>
               </tr>
             </thead>
             <tbody>
               {users.map((u) => (
-                <tr key={u.id} className="border-b border-[#f0ece7] last:border-0">
-                  <td className="py-2.5 pr-3 font-medium">{u.profile?.name ?? '—'}</td>
-                  <td className="py-2.5 pr-3">{u.email}</td>
-                  <td className="py-2.5 pr-3">{u.status}</td>
-                  <td className="py-2.5 pr-3">{u._count.warningsReceived}</td>
-                  <td className="py-2.5 flex flex-nowrap gap-2">
-                    <button onClick={() => warnUser(u.id)} className="btn-secondary py-1 px-2 text-xs">Warn</button>
+                <tr key={u.id} className="border-b border-[#ece8e0] last:border-0">
+                  <td className="py-3 pl-5 pr-3 font-semibold text-[#171614]">{u.profile?.name ?? '—'}</td>
+                  <td className="py-3 pr-3 font-mono text-[11px] text-[#4a4741]">{u.email}</td>
+                  <td className="py-3 pr-3">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                        u.status === 'SUSPENDED'
+                          ? 'border-red-200 bg-red-50 text-red-700'
+                          : 'border-[#c3ddd0] bg-[#e8f2ec] text-[#14533c]'
+                      }`}
+                    >
+                      {u.status}
+                    </span>
+                  </td>
+                  <td className="py-3 pr-3 font-mono">{u._count.warningsReceived}</td>
+                  <td className="flex flex-nowrap gap-2 py-3 pr-5">
+                    <button onClick={() => warnUser(u.id)} className="btn-secondary py-1 px-2.5 text-xs">
+                      Warn
+                    </button>
                     {u.id !== user.userId && (
-                      <button onClick={() => toggleSuspend(u)} className={u.status === 'SUSPENDED' ? 'btn-secondary py-1 px-2 text-xs' : 'btn-danger py-1 px-2 text-xs'}>
+                      <button
+                        onClick={() => toggleSuspend(u)}
+                        className={u.status === 'SUSPENDED' ? 'btn-secondary py-1 px-2.5 text-xs' : 'btn-danger py-1 px-2.5 text-xs'}
+                      >
                         {u.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'}
                       </button>
                     )}
@@ -234,17 +312,30 @@ export default function AdminPage() {
           <form onSubmit={addCampus} className="card grid gap-3 sm:grid-cols-4">
             <input className="input" required placeholder="Campus name" value={newCampus.name} onChange={(e) => setNewCampus({ ...newCampus, name: e.target.value })} />
             <input className="input" required placeholder="City" value={newCampus.city} onChange={(e) => setNewCampus({ ...newCampus, city: e.target.value })} />
-            <input className="input" required placeholder="domain.ac.in" value={newCampus.emailDomain} onChange={(e) => setNewCampus({ ...newCampus, emailDomain: e.target.value })} />
+            <input className="input font-mono" required placeholder="domain.ac.in" value={newCampus.emailDomain} onChange={(e) => setNewCampus({ ...newCampus, emailDomain: e.target.value })} />
             <button type="submit" className="btn-primary">Add domain</button>
           </form>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {campuses.map((c) => (
-              <div key={c.id} className="card flex flex-wrap items-center justify-between gap-2 py-3">
+              <div key={c.id} className="card flex flex-wrap items-center justify-between gap-3 py-4">
                 <div>
-                  <p className="text-sm font-semibold">{c.name} <span className="font-normal text-[#5d5b63]">({c.emailDomain})</span></p>
-                  <p className="text-xs text-[#5d5b63]">{c.city} · {c._count.users} users · {c.isApproved ? 'Approved' : 'Pending'}</p>
+                  <p className="text-sm font-semibold text-[#171614]">
+                    {c.name}{' '}
+                    <span className="font-mono text-xs font-normal text-[#6e6a61]">
+                      ({c.emailDomain})
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#6e6a61]">
+                    {c.city} · {c._count.users} users ·{' '}
+                    <span className={c.isApproved ? 'font-medium text-[#14533c]' : 'text-amber-700'}>
+                      {c.isApproved ? 'Approved' : 'Pending'}
+                    </span>
+                  </p>
                 </div>
-                <button onClick={() => toggleCampus(c)} className={c.isApproved ? 'btn-secondary py-1.5 text-xs' : 'btn-primary py-1.5 text-xs'}>
+                <button
+                  onClick={() => toggleCampus(c)}
+                  className={c.isApproved ? 'btn-secondary py-1.5 px-3 text-xs' : 'btn-pine py-1.5 px-3 text-xs'}
+                >
                   {c.isApproved ? 'Revoke' : 'Approve'}
                 </button>
               </div>
@@ -254,13 +345,22 @@ export default function AdminPage() {
       )}
 
       {tab === 'audit' && (
-        <div className="card space-y-2">
-          {logs.length === 0 ? <p className="text-sm text-[#5d5b63]">No admin actions logged yet.</p> : logs.map((l) => (
-            <div key={l.id} className="flex flex-wrap justify-between gap-2 border-b border-[#f0ece7] pb-2 text-xs last:border-0">
-              <span><strong>{l.action}</strong> on {l.targetType}{l.targetId ? ` (${l.targetId})` : ''} · {l.admin?.email ?? 'Deleted admin'}</span>
-              <span className="text-[#5d5b63]">{new Date(l.createdAt).toLocaleString()}</span>
-            </div>
-          ))}
+        <div className="card divide-y divide-[#ece8e0] p-0">
+          {logs.length === 0 ? (
+            <p className="p-8 text-center text-sm text-[#6e6a61]">No admin actions logged yet.</p>
+          ) : (
+            logs.map((l) => (
+              <div key={l.id} className="flex flex-wrap justify-between gap-2 px-5 py-3 text-xs">
+                <span className="text-[#4a4741]">
+                  <strong className="font-mono text-[#171614]">{l.action}</strong> on {l.targetType}
+                  {l.targetId ? ` (${l.targetId})` : ''} · {l.admin?.email ?? 'Deleted admin'}
+                </span>
+                <span className="font-mono text-[10px] text-[#6e6a61]">
+                  {new Date(l.createdAt).toLocaleString()}
+                </span>
+              </div>
+            ))
+          )}
         </div>
       )}
     </div>

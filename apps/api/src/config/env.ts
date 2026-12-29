@@ -18,10 +18,10 @@ export const env = {
     .map((o) => o.trim().replace(/\/$/, ''))
     .filter(Boolean),
   otpSecret,
-  sessionCookieName: process.env.SESSION_COOKIE_NAME || 'cc_session',
+  sessionCookieName: process.env.SESSION_COOKIE_NAME || 'mutual_session',
   sessionTtlHours: Number(process.env.SESSION_TTL_HOURS || 168),
   emailProvider: (process.env.EMAIL_PROVIDER || 'console') as 'console' | 'smtp',
-  emailFrom: process.env.EMAIL_FROM || 'Campus Crush <no-reply@campuscrush.local>',
+  emailFrom: process.env.EMAIL_FROM || 'Mutual <no-reply@mutual.local>',
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: Number(process.env.SMTP_PORT || 587),

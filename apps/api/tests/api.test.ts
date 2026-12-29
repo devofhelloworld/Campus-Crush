@@ -489,7 +489,7 @@ function createFakeDb() {
   return { db: db as PrismaClient, state: { users, profiles, otps, sessions, reports, auditLogs, blocks, matches, crushes, notifications } };
 }
 
-describe('Campus Crush M1 API', () => {
+describe('Mutual M1 API', () => {
   let app: ReturnType<typeof createApp>;
   let fakeDb: PrismaClient;
   let sentOtps: Map<string, string>;

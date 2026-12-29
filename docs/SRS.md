@@ -1,19 +1,19 @@
-# Software Requirements Specification: Campus Crush (v1.0)
+# Software Requirements Specification: Mutual (v1.0)
 
 | Field | Value |
 |---|---|
 | Status | Draft |
 | Author | Sujay |
 | Date | 28 December 2026 |
-| Product name | Campus Crush |
+| Product name | Mutual |
 
 ## 1. Introduction
 
 ### 1.1 Purpose
-This document defines the requirements for the first release of Campus Crush, a web platform for verified college students.
+This document defines the requirements for the first release of Mutual, a web platform for verified college students.
 
 ### 1.2 Scope
-Campus Crush lets verified students make friends, chat anonymously and control what each friend sees. The first launch is at NIT Patna; the data model supports more campuses later. It is being built as a portfolio project, with no existing users.
+Mutual lets verified students make friends, chat anonymously and control what each friend sees. The first launch is at NIT Patna; the data model supports more campuses later. It is being built as a portfolio project, with no existing users.
 
 **In scope:** verified sign-up, profiles, friend requests, per-friend sharing, anonymous chat, secret crush, friend chat, safety and administration.
 

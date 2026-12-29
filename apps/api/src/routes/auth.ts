@@ -141,7 +141,7 @@ export function createAuthRouter(
         throw new HttpError(
           403,
           'UNDERAGE',
-          'You must be 18 or older to register on Campus Crush.'
+          'You must be 18 or older to register on Mutual.'
         );
       }
 

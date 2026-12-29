@@ -1,44 +1,218 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-paper: #f5f3ee;
+  --color-surface: #ffffff;
+  --color-surface-muted: #eeebe4;
+  --color-line: #e2ddd4;
+  --color-line-soft: #ece8e0;
+
+  --color-ink: #171614;
+  --color-ink-secondary: #4a4741;
+  --color-ink-muted: #6e6a61;
+  --color-ink-subtle: #969187;
+
+  --color-pine: #14533c;
+  --color-pine-hover: #0e3d2c;
+  --color-pine-soft: #e8f2ec;
+  --color-pine-line: #c3ddd0;
+
+  --color-crush: #b82f52;
+  --color-crush-hover: #962341;
+  --color-crush-soft: #fdf1f4;
+  --color-crush-line: #efc8d2;
+
+  --color-anon: #1d2226;
+  --color-anon-surface: #262c31;
+}
+
 :root {
-  --bg: #faf9f7;
+  --bg: #f5f3ee;
   --surface: #ffffff;
-  --ink: #1a1a1f;
-  --muted: #5d5b63;
-  --border: #e6e1db;
-  --accent: #c83e59;
-  --accent-hover: #a93048;
-  --accent-soft: #fdf2f4;
+  --ink: #171614;
+  --muted: #6e6a61;
+  --border: #e2ddd4;
+  --accent: #14533c;
+  --accent-hover: #0e3d2c;
+  --accent-soft: #e8f2ec;
 }
 
 html,
 body {
   background-color: var(--bg);
   color: var(--ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+}
+
+/* Subtle paper grain background texture */
+body {
+  background-image:
+    radial-gradient(rgba(23, 22, 20, 0.03) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+/* Crisp custom selection */
+::selection {
+  background-color: #14533c;
+  color: #ffffff;
+}
+
+.theme-crush ::selection {
+  background-color: #b82f52;
+  color: #ffffff;
+}
+
+@layer components {
+/* Buttons */
 .btn-primary {
-  @apply inline-flex items-center justify-center rounded-lg bg-[#c83e59] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#a93048] disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-[#171614] px-4 py-2.5 text-sm font-medium text-white transition-all duration-150 hover:bg-[#2b2926] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
+}
+
+.btn-pine {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-[#14533c] px-4 py-2.5 text-sm font-medium text-white transition-all duration-150 hover:bg-[#0e3d2c] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
+}
+
+.btn-crush {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-[#b82f52] px-4 py-2.5 text-sm font-medium text-white transition-all duration-150 hover:bg-[#962341] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
 }
 
 .btn-secondary {
-  @apply inline-flex items-center justify-center rounded-lg border border-[#e6e1db] bg-white px-4 py-2.5 text-sm font-medium text-[#1a1a1f] transition hover:bg-[#f4f1ed] disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-[#e2ddd4] bg-white px-4 py-2.5 text-sm font-medium text-[#171614] transition-all duration-150 hover:border-[#cbc4b8] hover:bg-[#f9f8f5] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
+}
+
+.btn-ghost {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[#4a4741] transition-colors hover:bg-[#eeebe4] hover:text-[#171614] disabled:cursor-not-allowed disabled:opacity-45;
 }
 
 .btn-danger {
-  @apply inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 transition-all duration-150 hover:border-red-300 hover:bg-red-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
 }
 
+/* Inputs */
 .input {
-  @apply w-full rounded-lg border border-[#e6e1db] bg-white px-3 py-2 text-sm text-[#1a1a1f] placeholder:text-[#8c8992] focus:border-[#c83e59] focus:outline-none focus:ring-2 focus:ring-[#c83e59]/15;
+  @apply w-full rounded-xl border border-[#e2ddd4] bg-white px-3.5 py-2.5 text-sm text-[#171614] placeholder:text-[#969187] transition-colors focus:border-[#14533c] focus:outline-none focus:ring-2 focus:ring-[#14533c]/15;
+}
+
+.theme-crush .input {
+  @apply focus:border-[#b82f52] focus:ring-[#b82f52]/15;
 }
 
 .label {
-  @apply mb-1 block text-xs font-medium text-[#4a4850];
+  @apply mb-1.5 block text-xs font-medium tracking-wide text-[#4a4741];
 }
 
+/* Cards */
 .card {
-  @apply rounded-2xl border border-[#e6e1db] bg-white p-5 sm:p-6;
+  @apply rounded-2xl border border-[#e2ddd4] bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(23,22,20,0.03)];
+}
+
+.card-interactive {
+  @apply rounded-2xl border border-[#e2ddd4] bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(23,22,20,0.03)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#c8c0b4] hover:shadow-[0_8px_24px_-12px_rgba(23,22,20,0.14)];
+}
+
+.eyebrow {
+  @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#6e6a61];
+}
+
+/* Notice / Alert banners */
+.alert-success {
+  @apply flex items-start gap-2.5 rounded-xl border border-[#c3ddd0] bg-[#e8f2ec] px-3.5 py-2.5 text-xs font-medium text-[#114230];
+}
+
+.alert-error {
+  @apply flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700;
+}
+
+.alert-warn {
+  @apply flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900;
+}
+
+.alert-info {
+  @apply flex items-start gap-2.5 rounded-xl border border-[#e2ddd4] bg-[#eeebe4]/70 px-3.5 py-2.5 text-xs text-[#4a4741];
+}
+}
+
+/* Subtle entrance & waiting animations */
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+/* Use backwards (not both/forwards) so no lingering transform traps position:fixed children */
+.animate-rise {
+  animation: riseIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-pulse-ring {
+  animation: pulseRing 2.1s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+}
+
+@keyframes softFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-float {
+  animation: softFloat 6s ease-in-out infinite;
+}
+
+.animate-float-delayed {
+  animation: softFloat 6.8s ease-in-out 1.2s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-pulse-ring,
+  .animate-float,
+  .animate-float-delayed {
+    animation: none;
+  }
+}
+
+/* Native WhatsApp / Instagram full-screen chat takeover on mobile */
+@media (max-width: 767px) {
+  body[data-fullscreen-chat="true"] {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body[data-fullscreen-chat="true"] [data-app-header],
+  body[data-fullscreen-chat="true"] [data-app-bottom-nav],
+  body[data-fullscreen-chat="true"] [data-app-footer] {
+    display: none;
+  }
 }

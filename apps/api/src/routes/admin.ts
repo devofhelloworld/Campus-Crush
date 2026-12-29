@@ -175,7 +175,7 @@ export function createAdminRouter(
       await emailService
         .sendSecurityNotice(
           target.email,
-          'Campus Crush moderation warning',
+          'Mutual moderation warning',
           `You have received a warning from moderation: ${input.reason}`
         )
         .catch(() => {});
