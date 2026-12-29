@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -16,6 +16,7 @@ import {
   type WsServerEvent,
 } from '@campus-crush/shared';
 import { api, ApiError, getWsUrl } from '@/lib/api';
+import { useChatViewport } from '@/lib/use-chat-viewport';
 import { useAuth } from '@/components/AuthProvider';
 import { Avatar } from '@/components/Avatar';
 import {
@@ -62,7 +63,9 @@ export default function AnonymousChatPage() {
   const [reportDesc, setReportDesc] = useState('');
   const [alsoBlock, setAlsoBlock] = useState(true);
 
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const isMatched = status === 'MATCHED' && Boolean(sessionId);
+  const { threadPanelRef, messageListRef, composerInputRef, trackMessageScroll, keepComposerFocus } =
+    useChatViewport(isMatched && !loading && Boolean(user));
 
   const syncStatus = useCallback(async () => {
     try {
@@ -159,21 +162,10 @@ export default function AnonymousChatPage() {
     };
   }, [user, syncStatus]);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
-
-  // Toggle true full-screen mobile chat mode while matched.
-  useEffect(() => {
-    if (status === 'MATCHED' && sessionId) {
-      document.body.dataset.fullscreenChat = 'true';
-    } else {
-      delete document.body.dataset.fullscreenChat;
-    }
-    return () => {
-      delete document.body.dataset.fullscreenChat;
-    };
-  }, [status, sessionId]);
+  useLayoutEffect(() => {
+    const list = messageListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [isMatched, messageListRef, messages.length]);
 
   async function joinQueue() {
     setError('');
@@ -213,7 +205,7 @@ export default function AnonymousChatPage() {
       if (res.filtered) setNotice('Phone numbers or abusive words were automatically masked.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not send message.');
-      setDraft(body);
+      setDraft((current) => current || body);
     }
   }
 
@@ -290,7 +282,7 @@ export default function AnonymousChatPage() {
     <div className="mx-auto max-w-2xl space-y-4">
       {/* Darkroom Header — hidden on mobile during active full-screen session */}
       <div
-        className={`relative overflow-hidden rounded-3xl border border-[#2f363c] bg-[#1d2226] p-4 text-white sm:p-6 ${status === 'MATCHED' && sessionId ? 'hidden md:block' : 'block'
+        className={`relative overflow-hidden rounded-3xl border border-[#2f363c] bg-[#1d2226] p-4 text-white sm:p-6 ${isMatched ? 'hidden md:block' : 'block'
           }`}
       >
         <svg
@@ -327,7 +319,7 @@ export default function AnonymousChatPage() {
 
       {/* ANO-4 & ANO-9 disclosure (concise on mobile, full on desktop; hidden inside fullscreen takeover where compact badge shows) */}
       <p
-        className={`alert-warn text-[11px] md:text-xs ${status === 'MATCHED' && sessionId ? 'hidden md:flex' : 'flex'
+        className={`alert-warn text-[11px] md:text-xs ${isMatched ? 'hidden md:flex' : 'flex'
           }`}
       >
         <InfoIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" />
@@ -343,8 +335,8 @@ export default function AnonymousChatPage() {
         </span>
       </p>
 
-      {notice && !(status === 'MATCHED' && sessionId) && <p className="alert-success">{notice}</p>}
-      {error && !(status === 'MATCHED' && sessionId) && <p className="alert-error">{error}</p>}
+      {notice && !isMatched && <p className="alert-success">{notice}</p>}
+      {error && !isMatched && <p className="alert-error">{error}</p>}
 
       {status === 'IDLE' && (
         <div className="card space-y-5">
@@ -425,10 +417,13 @@ export default function AnonymousChatPage() {
         </div>
       )}
 
-      {status === 'MATCHED' && sessionId && (
-        <div className="fixed inset-x-0 top-[calc(0.75rem+env(safe-area-inset-top))] bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 flex w-full flex-col overflow-hidden border-y border-[#e2ddd4] bg-[#f4f1ea] shadow-[0_8px_28px_-12px_rgba(23,22,20,0.2)] md:static md:z-auto md:h-[calc(100dvh-260px)] md:min-h-[420px] md:max-h-[680px] md:rounded-3xl md:border md:border-[#e2ddd4] md:bg-white md:shadow-[0_4px_16px_rgba(23,22,20,0.06)]">
+      {isMatched && (
+        <section
+          ref={threadPanelRef}
+          className="mobile-chat-thread fixed inset-x-0 z-40 flex w-full flex-col overflow-hidden border-t border-[#e2ddd4] bg-[#f4f1ea] md:static md:z-auto md:h-[calc(100dvh-260px)] md:min-h-[420px] md:max-h-[680px] md:rounded-3xl md:border md:bg-white md:shadow-[0_4px_16px_rgba(23,22,20,0.06)]"
+        >
           {/* Session top bar */}
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#2f363c] bg-[#1d2226] px-4 py-3 text-white md:px-5 md:py-3.5">
+          <div className="chat-thread-header flex shrink-0 items-center justify-between gap-2 border-b border-[#2f363c] bg-[#1d2226] px-4 py-3 text-white md:px-5 md:py-3.5">
             <div className="flex min-w-0 items-center gap-2 md:gap-3">
               <button
                 onClick={leaveSession}
@@ -511,7 +506,11 @@ export default function AnonymousChatPage() {
             </div>
           )}
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain bg-[#f4f1ea] px-4 py-4 sm:px-6 sm:py-5 md:bg-[#faf9f6]">
+          <div
+            ref={messageListRef}
+            onScroll={trackMessageScroll}
+            className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain bg-[#f4f1ea] px-4 py-4 [overflow-anchor:none] sm:px-6 sm:py-5 md:bg-[#faf9f6]"
+          >
             <p className="mx-auto mb-3 w-fit rounded-full border border-[#e2ddd4] bg-white/75 px-3 py-1 text-center font-mono text-[10px] text-[#6e6a61] md:hidden">
               Logged for safety · auto-deleted in {ANON_CHAT_RETENTION_DAYS}d
             </p>
@@ -536,16 +535,16 @@ export default function AnonymousChatPage() {
                 </div>
               ))
             )}
-            <div ref={bottomRef} />
           </div>
 
           <form
             onSubmit={sendMessage}
-            className="shrink-0 border-t border-[#e2ddd4] bg-white px-3.5 py-2.5 md:p-4"
+            className="chat-thread-composer shrink-0 border-t border-[#e2ddd4] bg-white px-3.5 py-2.5 md:p-4"
           >
             <div className="flex items-center gap-2">
               <input
-                className="input flex-1 rounded-full bg-[#f5f3ee] px-4 py-2.5 text-[15px] md:rounded-xl md:bg-[#faf9f6] md:text-sm"
+                ref={composerInputRef}
+                className="input min-w-0 flex-1 rounded-full bg-[#f5f3ee] px-4 py-2.5 text-base md:rounded-xl md:bg-[#faf9f6] md:text-sm"
                 maxLength={MESSAGE_MAX_LENGTH}
                 placeholder="Message anonymously…"
                 value={draft}
@@ -553,6 +552,7 @@ export default function AnonymousChatPage() {
               />
               <button
                 type="submit"
+                onPointerDown={keepComposerFocus}
                 disabled={!draft.trim()}
                 aria-label="Send message"
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#1d2226] text-white transition active:scale-95 hover:bg-[#323a40] disabled:opacity-40 md:h-[42px] md:w-auto md:gap-2 md:rounded-xl md:px-4 md:text-sm md:font-medium"
@@ -562,7 +562,7 @@ export default function AnonymousChatPage() {
               </button>
             </div>
           </form>
-        </div>
+        </section>
       )}
 
       {reportOpen && (

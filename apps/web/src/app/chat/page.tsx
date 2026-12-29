@@ -11,6 +11,7 @@ import {
   type WsServerEvent,
 } from '@campus-crush/shared';
 import { api, ApiError, getWsUrl } from '@/lib/api';
+import { useChatViewport } from '@/lib/use-chat-viewport';
 import { useAuth } from '@/components/AuthProvider';
 import { Avatar } from '@/components/Avatar';
 import {
@@ -57,11 +58,9 @@ export default function ChatPage() {
   const wsRef = useRef<WebSocket | null>(null);
   const activeThreadRef = useRef<ActiveThread | null>(null);
   const sessionRequestsRef = useRef(new Map<string, Promise<{ sessionId: string }>>());
-  const threadPanelRef = useRef<HTMLElement | null>(null);
-  const messageListRef = useRef<HTMLDivElement | null>(null);
-  const followLatestRef = useRef(true);
   const scrollAnchorRef = useRef<{ element: Element; top: number } | null>(null);
-  const isConversationOpen = selected !== null;
+  const { threadPanelRef, messageListRef, composerInputRef, followLatestRef, trackMessageScroll, keepComposerFocus } =
+    useChatViewport(selected !== null && !loading && Boolean(user));
 
   const mergeMessages = useCallback((thread: ActiveThread, incoming: ChatMessageDTO[]) => {
     if (thread.controller.signal.aborted || incoming.length === 0) return;
@@ -301,61 +300,6 @@ export default function ChatPage() {
       list.scrollTop = list.scrollHeight;
     }
   }, [messages, nextBefore]);
-
-  useLayoutEffect(() => {
-    const panel = threadPanelRef.current;
-    const list = messageListRef.current;
-    if (!isConversationOpen || !panel || !list) return;
-
-    document.body.dataset.fullscreenChat = 'true';
-    const viewport = window.visualViewport;
-    const mobile = window.matchMedia('(max-width: 767px)');
-    let viewportWidth = viewport?.width;
-    let fullViewportHeight = viewport?.height ?? 0;
-
-    const syncViewport = () => {
-      if (!viewport) return;
-      if (viewport.scale !== 1) {
-        panel.style.removeProperty('--chat-viewport-height');
-        panel.style.removeProperty('--chat-viewport-top');
-        panel.removeAttribute('data-keyboard-open');
-        return;
-      }
-
-      if (viewport.width !== viewportWidth) {
-        viewportWidth = viewport.width;
-        fullViewportHeight = viewport.height;
-      }
-      fullViewportHeight = Math.max(fullViewportHeight, viewport.height);
-
-      // Chrome can shrink both viewports, so also compare with the height before the keyboard opened.
-      const keyboardOpen = Math.max(fullViewportHeight, document.documentElement.clientHeight) - viewport.height > 100;
-      const wasAtBottom = mobile.matches && list.scrollHeight - list.scrollTop - list.clientHeight < 32;
-      panel.style.setProperty('--chat-viewport-height', `${viewport.height}px`);
-      panel.style.setProperty('--chat-viewport-top', `${viewport.offsetTop}px`);
-      panel.toggleAttribute('data-keyboard-open', keyboardOpen);
-      if (wasAtBottom) list.scrollTop = list.scrollHeight;
-    };
-
-    syncViewport();
-    viewport?.addEventListener('resize', syncViewport);
-    viewport?.addEventListener('scroll', syncViewport);
-
-    const observer = new ResizeObserver(() => {
-      if (mobile.matches && followLatestRef.current) list.scrollTop = list.scrollHeight;
-    });
-    observer.observe(list);
-
-    return () => {
-      delete document.body.dataset.fullscreenChat;
-      viewport?.removeEventListener('resize', syncViewport);
-      viewport?.removeEventListener('scroll', syncViewport);
-      observer.disconnect();
-      panel.style.removeProperty('--chat-viewport-height');
-      panel.style.removeProperty('--chat-viewport-top');
-      panel.removeAttribute('data-keyboard-open');
-    };
-  }, [isConversationOpen]);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
@@ -606,10 +550,7 @@ export default function ChatPage() {
               {/* Scrollable message stream */}
               <div
                 ref={messageListRef}
-                onScroll={(e) => {
-                  const list = e.currentTarget;
-                  followLatestRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
-                }}
+                onScroll={trackMessageScroll}
                 className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 py-4 [overflow-anchor:none] sm:px-6 sm:py-5"
               >
                 {nextBefore && (
@@ -674,6 +615,7 @@ export default function ChatPage() {
               >
                 <div className="flex items-center gap-2">
                   <input
+                    ref={composerInputRef}
                     className="input min-w-0 flex-1 rounded-full bg-[#f5f3ee] px-4 py-2.5 text-base md:rounded-xl md:bg-[#faf9f6] md:py-2.5 md:text-sm"
                     maxLength={MESSAGE_MAX_LENGTH}
                     disabled={!selected.sessionId}
@@ -683,6 +625,7 @@ export default function ChatPage() {
                   />
                   <button
                     type="submit"
+                    onPointerDown={keepComposerFocus}
                     disabled={!selected.sessionId || !draft.trim()}
                     aria-label="Send message"
                     className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#14533c] text-white transition active:scale-95 hover:bg-[#0e3d2c] disabled:opacity-40 md:h-[42px] md:w-auto md:gap-2 md:rounded-xl md:px-4 md:text-sm md:font-medium"
