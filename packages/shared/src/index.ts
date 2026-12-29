@@ -158,6 +158,11 @@ export interface ChatMessageDTO {
   sentAt: string;
 }
 
+export interface ChatHistoryDTO {
+  messages: ChatMessageDTO[];
+  nextBefore: string | null;
+}
+
 export interface FriendConversationDTO {
   friendUserId: string;
   name: string;

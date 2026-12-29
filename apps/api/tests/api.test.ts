@@ -372,10 +372,16 @@ function createFakeDb() {
         messages.push(m);
         return m;
       },
-      findMany: async ({ where }: any) =>
-        messages
+      findFirst: async ({ where }: any) =>
+        messages.find((m) => m.sessionId === where.sessionId && m.id === where.id) ?? null,
+      findMany: async ({ where, orderBy, cursor, skip = 0, take }: any) => {
+        const direction = orderBy[0].sentAt === 'desc' ? -1 : 1;
+        const ordered = messages
           .filter((m) => m.sessionId === where.sessionId && (!where.sentAt?.gte || m.sentAt >= where.sentAt.gte))
-          .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime() || a.id.localeCompare(b.id)),
+          .sort((a, b) => direction * (a.sentAt.getTime() - b.sentAt.getTime() || a.id.localeCompare(b.id)));
+        const start = (cursor ? ordered.findIndex((m) => m.id === cursor.id) : 0) + skip;
+        return ordered.slice(start, start + take);
+      },
     },
     notification: {
       create: async ({ data }: any) => {
@@ -702,6 +708,44 @@ describe('Mutual M1 API', () => {
     expect((await a.agent.get('/api/friends')).body.friends).toHaveLength(0);
     expect((await b.agent.get('/api/friends')).body.friends).toHaveLength(0);
     expect((await a.agent.post('/api/friends/requests').send({ receiverId: b.user.userId })).status).toBe(404);
+  });
+
+  it('loads the latest chat messages and paginates older messages across tied timestamps', async () => {
+    const a = await signup('pagea@nitp.ac.in', 'Alice');
+    const b = await signup('pageb@nitp.ac.in', 'Bob');
+    const friendRequest = await a.agent.post('/api/friends/requests').send({ receiverId: b.user.userId });
+    await b.agent.post(`/api/friends/requests/${friendRequest.body.request.id}/accept`);
+    const { body: { sessionId } } = await a.agent.post(`/api/chat/friends/${b.user.userId}/session`);
+    const historyUrl = `/api/chat/sessions/${sessionId}/messages`;
+    expect((await a.agent.get(historyUrl)).body).toEqual({ messages: [], nextBefore: null });
+
+    const messageIds: string[] = [];
+    for (let i = 0; i < 205; i += 1) {
+      const message = await fakeDb.message.create({
+        data: {
+          sessionId,
+          senderId: b.user.userId,
+          body: `Message ${i}`,
+          sentAt: new Date('2025-01-01T00:00:00Z'),
+        },
+      });
+      messageIds.push(message.id);
+    }
+    messageIds.sort((a, b) => a.localeCompare(b));
+
+    const readPage = async (expected: string[], before?: string) => {
+      const response = await a.agent.get(historyUrl).query(before ? { before } : {});
+      expect(response.status).toBe(200);
+      expect(response.body.messages.map((m: { id: string }) => m.id)).toEqual(expected);
+      return response.body.nextBefore;
+    };
+
+    const firstCursor = await readPage(messageIds.slice(105));
+    expect(firstCursor).toBe(messageIds[105]);
+    const secondCursor = await readPage(messageIds.slice(5, 105), firstCursor);
+    expect(secondCursor).toBe(messageIds[5]);
+    expect(await readPage(messageIds.slice(0, 5), secondCursor)).toBeNull();
+    expect((await a.agent.get(historyUrl).query({ before: 'missing' })).status).toBe(400);
   });
 
   it('delivers friend messages in real time over WebSocket, ordered, with unread counts and reconnect catch-up (M3)', async () => {

@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   MESSAGE_MAX_LENGTH,
+  type ChatHistoryDTO,
   type ChatMessageDTO,
   type FriendConversationDTO,
   type WsServerEvent,
@@ -20,6 +21,13 @@ import {
   SendIcon,
   SlidersIcon,
 } from '@/components/Icons';
+
+interface ActiveThread {
+  controller: AbortController;
+  sessionId: string | null;
+  initialLoad: Promise<string | null> | null;
+  lastSentAt: string | null;
+}
 
 function mergeOrdered(existing: ChatMessageDTO[], incoming: ChatMessageDTO[]): ChatMessageDTO[] {
   const byId = new Map<string, ChatMessageDTO>();
@@ -38,17 +46,37 @@ export default function ChatPage() {
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<FriendConversationDTO | null>(null);
   const [messages, setMessages] = useState<ChatMessageDTO[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState('');
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'reconnecting'>('connecting');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const wsRef = useRef<WebSocket | null>(null);
-  const selectedRef = useRef<FriendConversationDTO | null>(null);
-  const lastSentAtRef = useRef<string | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const activeThreadRef = useRef<ActiveThread | null>(null);
+  const sessionRequestsRef = useRef(new Map<string, Promise<{ sessionId: string }>>());
+  const messageListRef = useRef<HTMLDivElement | null>(null);
+  const followLatestRef = useRef(true);
+  const scrollAnchorRef = useRef<{ element: Element; top: number } | null>(null);
 
-  selectedRef.current = selected;
+  const mergeMessages = useCallback((thread: ActiveThread, incoming: ChatMessageDTO[]) => {
+    if (thread.controller.signal.aborted || incoming.length === 0) return;
+    const latest = incoming[incoming.length - 1].sentAt;
+    if (!thread.lastSentAt || latest > thread.lastSentAt) thread.lastSentAt = latest;
+    setMessages((prev) => mergeOrdered(prev, incoming));
+  }, []);
+
+  const closeConversation = useCallback(() => {
+    activeThreadRef.current?.controller.abort();
+    activeThreadRef.current = null;
+    setSelected(null);
+    setError('');
+    setNotice('');
+  }, []);
+
+  useEffect(() => () => activeThreadRef.current?.controller.abort(), []);
 
   const loadConversations = useCallback(async () => {
     try {
@@ -59,43 +87,100 @@ export default function ChatPage() {
     }
   }, []);
 
-  const loadMessages = useCallback(async (sessionId: string, after?: string | null) => {
+  const loadRecentMessages = useCallback(async (thread: ActiveThread, sessionId: string, after?: string | null) => {
+    const { signal } = thread.controller;
     const qs = after ? `?after=${encodeURIComponent(after)}` : '';
-    const data = await api<{ messages: ChatMessageDTO[] }>(`/api/chat/sessions/${sessionId}/messages${qs}`);
-    setMessages((prev) => {
-      const merged = after ? mergeOrdered(prev, data.messages) : data.messages;
-      lastSentAtRef.current = merged[merged.length - 1]?.sentAt ?? null;
-      return merged;
-    });
-    await api(`/api/chat/sessions/${sessionId}/read`, { method: 'POST' }).catch(() => { });
-    window.dispatchEvent(new Event('notifications-changed'));
-  }, []);
+    const page = await api<ChatHistoryDTO>(`/api/chat/sessions/${sessionId}/messages${qs}`, { signal });
+    if (signal.aborted) return null;
+    mergeMessages(thread, page.messages);
+    if (!after) setNextBefore(page.nextBefore);
+    setHistoryStatus('ready');
+    setConversations((prev) =>
+      prev.map((c) => c.sessionId === sessionId ? { ...c, unreadCount: 0 } : c)
+    );
+    void api(`/api/chat/sessions/${sessionId}/read`, { method: 'POST' })
+      .then(() => window.dispatchEvent(new Event('notifications-changed')))
+      .catch(() => {});
+    return page.messages[page.messages.length - 1]?.sentAt ?? null;
+  }, [mergeMessages]);
 
   const openConversation = useCallback(
     async (conv: FriendConversationDTO) => {
+      activeThreadRef.current?.controller.abort();
+      const thread: ActiveThread = {
+        controller: new AbortController(),
+        sessionId: conv.sessionId,
+        initialLoad: null,
+        lastSentAt: null,
+      };
+      activeThreadRef.current = thread;
+      const { signal } = thread.controller;
+      followLatestRef.current = true;
+      scrollAnchorRef.current = null;
+      setSelected(conv);
+      setMessages([]);
+      setDraft('');
+      setHistoryStatus('loading');
+      setNextBefore(null);
+      setLoadingOlder(false);
       setError('');
       setNotice('');
       try {
-        let sessionId = conv.sessionId;
+        let sessionId = thread.sessionId;
         if (!sessionId) {
-          const created = await api<{ sessionId: string }>(`/api/chat/friends/${conv.friendUserId}/session`, {
-            method: 'POST',
-          });
+          const requests = sessionRequestsRef.current;
+          const friendId = conv.friendUserId;
+          let request = requests.get(friendId);
+          if (!request) {
+            request = api<{ sessionId: string }>(`/api/chat/friends/${friendId}/session`, {
+              method: 'POST',
+            }).finally(() => requests.delete(friendId));
+            requests.set(friendId, request);
+          }
+          const created = await request;
+          if (signal.aborted) return;
           sessionId = created.sessionId;
+          thread.sessionId = sessionId;
+          setSelected({ ...conv, sessionId });
+          setConversations((prev) =>
+            prev.map((c) => c.friendUserId === conv.friendUserId ? { ...c, sessionId } : c)
+          );
         }
-        const active = { ...conv, sessionId, unreadCount: 0 };
-        setSelected(active);
-        setConversations((prev) =>
-          prev.map((c) => (c.friendUserId === conv.friendUserId ? active : c))
-        );
-        lastSentAtRef.current = null;
-        await loadMessages(sessionId);
+        thread.initialLoad = loadRecentMessages(thread, sessionId);
+        await thread.initialLoad;
       } catch (err) {
+        if (signal.aborted) return;
+        setHistoryStatus('error');
         setError(err instanceof ApiError ? err.message : 'Could not open chat.');
       }
     },
-    [loadMessages]
+    [loadRecentMessages]
   );
+
+  async function loadOlderMessages() {
+    const thread = activeThreadRef.current;
+    if (!thread?.sessionId || !nextBefore || loadingOlder) return;
+    const { signal } = thread.controller;
+    setLoadingOlder(true);
+    setError('');
+    try {
+      const page = await api<ChatHistoryDTO>(
+        `/api/chat/sessions/${thread.sessionId}/messages?before=${encodeURIComponent(nextBefore)}`,
+        { signal }
+      );
+      if (signal.aborted) return;
+      const firstMessage = messageListRef.current?.querySelector('[data-chat-message]');
+      if (firstMessage) {
+        scrollAnchorRef.current = { element: firstMessage, top: firstMessage.getBoundingClientRect().top };
+      }
+      setNextBefore(page.nextBefore);
+      mergeMessages(thread, page.messages);
+    } catch (err) {
+      if (!signal.aborted) setError(err instanceof ApiError ? err.message : 'Could not load older messages.');
+    } finally {
+      if (!signal.aborted) setLoadingOlder(false);
+    }
+  }
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
@@ -131,16 +216,27 @@ export default function ChatPage() {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
+        if (cancelled) return;
         attempt = 0;
         setWsStatus('connected');
-        const active = selectedRef.current;
-        if (active?.sessionId) {
-          void loadMessages(active.sessionId, lastSentAtRef.current);
+        const thread = activeThreadRef.current;
+        if (thread?.sessionId) {
+          const after = thread.lastSentAt;
+          try {
+            const initialLatest = await thread.initialLoad;
+            if (cancelled || ws.readyState !== WebSocket.OPEN || thread.controller.signal.aborted) return;
+            await loadRecentMessages(thread, thread.sessionId, after ?? initialLatest);
+          } catch (err) {
+            if (!cancelled && !thread.controller.signal.aborted) {
+              setError(err instanceof ApiError ? err.message : 'Could not sync messages.');
+            }
+          }
         }
       };
 
       ws.onmessage = (event) => {
+        if (cancelled) return;
         let data: WsServerEvent;
         try {
           data = JSON.parse(event.data) as WsServerEvent;
@@ -153,13 +249,9 @@ export default function ChatPage() {
         }
         if (data.type === 'message') {
           const msg = data.message;
-          const active = selectedRef.current;
+          const active = activeThreadRef.current;
           if (active?.sessionId === msg.sessionId) {
-            setMessages((prev) => {
-              const next = mergeOrdered(prev, [msg]);
-              lastSentAtRef.current = next[next.length - 1]?.sentAt ?? null;
-              return next;
-            });
+            mergeMessages(active, [msg]);
             if (msg.senderId !== user?.userId) {
               void api(`/api/chat/sessions/${msg.sessionId}/read`, { method: 'POST' }).catch(() => { });
             }
@@ -194,11 +286,19 @@ export default function ChatPage() {
       if (timer) clearTimeout(timer);
       wsRef.current?.close();
     };
-  }, [user, loadMessages]);
+  }, [user, loadRecentMessages, mergeMessages]);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+  useLayoutEffect(() => {
+    const list = messageListRef.current;
+    if (!list) return;
+    const anchor = scrollAnchorRef.current;
+    scrollAnchorRef.current = null;
+    if (anchor && list.contains(anchor.element)) {
+      list.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
+    } else if (followLatestRef.current) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, [messages, nextBefore]);
 
   // Toggle true full-screen mobile chat mode (hides top bar & bottom nav).
   useEffect(() => {
@@ -215,33 +315,33 @@ export default function ChatPage() {
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
     const body = draft.trim();
-    if (!body || !selected?.sessionId) return;
+    const thread = activeThreadRef.current;
+    if (!body || !thread?.sessionId) return;
+    const { sessionId } = thread;
     setError('');
     setDraft('');
 
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'send_message', sessionId: selected.sessionId, body }));
+      ws.send(JSON.stringify({ type: 'send_message', sessionId, body }));
       return;
     }
 
     try {
-      const res = await api<{ message: ChatMessageDTO }>(`/api/chat/sessions/${selected.sessionId}/messages`, {
+      const res = await api<{ message: ChatMessageDTO }>(`/api/chat/sessions/${sessionId}/messages`, {
         method: 'POST',
         body: JSON.stringify({ body }),
       });
-      setMessages((prev) => {
-        const next = mergeOrdered(prev, [res.message]);
-        lastSentAtRef.current = next[next.length - 1]?.sentAt ?? null;
-        return next;
-      });
+      mergeMessages(thread, [res.message]);
     } catch (err) {
+      if (thread.controller.signal.aborted) return;
       setError(err instanceof ApiError ? err.message : 'Could not send message.');
-      setDraft(body);
+      setDraft((current) => current || body);
     }
   }
 
   async function reportMessage(msg: ChatMessageDTO) {
+    const thread = activeThreadRef.current;
     const confirm = window.confirm('Report this message to moderation for harassment or abuse?');
     if (!confirm) return;
     try {
@@ -249,9 +349,11 @@ export default function ChatPage() {
         method: 'POST',
         body: JSON.stringify({ targetType: 'MESSAGE', targetId: msg.id, category: 'HARASSMENT' }),
       });
-      setNotice('Message reported for moderation review.');
+      if (!thread?.controller.signal.aborted) setNotice('Message reported for moderation review.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not report message.');
+      if (!thread?.controller.signal.aborted) {
+        setError(err instanceof ApiError ? err.message : 'Could not report message.');
+      }
     }
   }
 
@@ -334,7 +436,9 @@ export default function ChatPage() {
                 return (
                   <button
                     key={c.friendUserId}
-                    onClick={() => openConversation(c)}
+                    onClick={() => {
+                      if (!active || historyStatus === 'error') void openConversation(c);
+                    }}
                     className={`flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition md:rounded-2xl md:px-3.5 md:py-3 ${active
                       ? 'bg-[#e8f2ec] text-[#114230]'
                       : 'active:bg-[#f5f3ee] hover:bg-[#f5f3ee] text-[#171614]'
@@ -412,7 +516,7 @@ export default function ChatPage() {
               <div className="flex shrink-0 items-center justify-between border-b border-[#e2ddd4] bg-white px-4 py-3 md:px-5 md:py-3.5">
                 <div className="flex min-w-0 items-center gap-2 md:gap-3">
                   <button
-                    onClick={() => setSelected(null)}
+                    onClick={closeConversation}
                     aria-label="Back to chats"
                     className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#171614] active:bg-[#eeebe4] hover:bg-[#f5f3ee] md:hidden"
                   >
@@ -455,30 +559,54 @@ export default function ChatPage() {
               )}
 
               {/* Scrollable message stream */}
-              <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
-                {messages.length === 0 ? (
+              <div
+                ref={messageListRef}
+                onScroll={(e) => {
+                  const list = e.currentTarget;
+                  followLatestRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+                }}
+                className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 py-4 [overflow-anchor:none] sm:px-6 sm:py-5"
+              >
+                {nextBefore && (
+                  <div className="flex justify-center">
+                    <button type="button" onClick={loadOlderMessages} disabled={loadingOlder} className="btn-secondary text-xs">
+                      {loadingOlder ? 'Loading older messages…' : 'Load older messages'}
+                    </button>
+                  </div>
+                )}
+                {historyStatus === 'loading' && (
+                  <p role="status" className="py-16 text-center text-xs text-[#6e6a61]">Loading messages…</p>
+                )}
+                {historyStatus === 'error' && (
+                  <div className="flex justify-center py-8">
+                    <button type="button" onClick={() => openConversation(selected)} className="btn-secondary text-xs">
+                      Retry loading messages
+                    </button>
+                  </div>
+                )}
+                {historyStatus === 'ready' && messages.length === 0 && (
                   <p className="py-16 text-center text-xs text-[#6e6a61]">
                     Say hello to {selected.name.split(' ')[0]} 👋
                   </p>
-                ) : (
-                  messages.map((m) => {
-                    const mine = m.senderId === user.userId;
-                    return (
-                      <div key={m.id} className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
-                        <div
-                          className={`max-w-[80%] rounded-[20px] px-4 py-2.5 text-[15px] leading-snug break-words shadow-[0_1px_1px_rgba(23,22,20,0.04)] md:text-sm md:leading-relaxed ${mine
-                            ? 'rounded-br-[6px] bg-[#14533c] text-white'
-                            : 'rounded-bl-[6px] border border-[#e2ddd4] bg-white text-[#171614]'
-                            }`}
-                        >
-                          {m.body}
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-2 px-1.5 font-mono text-[10px] text-[#969187]">
-                          <span>
-                            {new Date(m.sentAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
+                )}
+                {messages.map((m) => {
+                  const mine = m.senderId === user.userId;
+                  return (
+                    <div key={m.id} data-chat-message className={`group flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+                      <div
+                        className={`max-w-[80%] rounded-[20px] px-4 py-2.5 text-[15px] leading-snug break-words shadow-[0_1px_1px_rgba(23,22,20,0.04)] md:text-sm md:leading-relaxed ${mine
+                          ? 'rounded-br-[6px] bg-[#14533c] text-white'
+                          : 'rounded-bl-[6px] border border-[#e2ddd4] bg-white text-[#171614]'
+                          }`}
+                      >
+                        {m.body}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2 px-1.5 font-mono text-[10px] text-[#969187]">
+                        <span>
+                          {new Date(m.sentAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
                           </span>
                           {!mine && (
                             <button
@@ -492,9 +620,7 @@ export default function ChatPage() {
                         </div>
                       </div>
                     );
-                  })
-                )}
-                <div ref={bottomRef} />
+                })}
               </div>
 
               {/* Sticky WhatsApp/IG-style pill composer */}
@@ -506,13 +632,14 @@ export default function ChatPage() {
                   <input
                     className="input flex-1 rounded-full bg-[#f5f3ee] px-4 py-2.5 text-[15px] md:rounded-xl md:bg-[#faf9f6] md:py-2.5 md:text-sm"
                     maxLength={MESSAGE_MAX_LENGTH}
+                    disabled={!selected.sessionId}
                     placeholder="Message"
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                   />
                   <button
                     type="submit"
-                    disabled={!draft.trim()}
+                    disabled={!selected.sessionId || !draft.trim()}
                     aria-label="Send message"
                     className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#14533c] text-white transition active:scale-95 hover:bg-[#0e3d2c] disabled:opacity-40 md:h-[42px] md:w-auto md:gap-2 md:rounded-xl md:px-4 md:text-sm md:font-medium"
                   >

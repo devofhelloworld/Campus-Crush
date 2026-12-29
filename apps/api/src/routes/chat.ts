@@ -1,7 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { MESSAGE_MAX_LENGTH, type FriendConversationDTO } from '@campus-crush/shared';
+import { MESSAGE_MAX_LENGTH, type ChatHistoryDTO, type FriendConversationDTO } from '@campus-crush/shared';
 import {
   assertActiveFriendship,
   canonicalPair,
@@ -15,6 +15,8 @@ import type { ChatHub } from '../ws';
 const sendMessageSchema = z.object({
   body: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
 });
+
+const MESSAGE_PAGE_SIZE = 100;
 
 export function createChatRouter(
   db: PrismaClient,
@@ -101,7 +103,7 @@ export function createChatRouter(
     })
   );
 
-  // Fetch ordered message history with optional ?after=<iso> cursor for reconnection catch-up (MSG-1).
+  // Fetch the latest page or a page before a message ID. Reconnects still use ?after=<iso>.
   router.get(
     '/chat/sessions/:sessionId/messages',
     requireAuth,
@@ -121,17 +123,36 @@ export function createChatRouter(
 
       const afterParam = typeof req.query.after === 'string' ? req.query.after : null;
       const afterDate = afterParam && !Number.isNaN(Date.parse(afterParam)) ? new Date(afterParam) : null;
+      const beforeId = req.query.before;
+      if (beforeId !== undefined && (typeof beforeId !== 'string' || !beforeId || afterParam !== null)) {
+        throw new HttpError(400, 'INVALID_CURSOR', 'Invalid message history cursor.');
+      }
 
+      if (beforeId) {
+        const cursor = await db.message.findFirst({
+          where: { id: beforeId, sessionId: session.id },
+          select: { id: true },
+        });
+        if (!cursor) {
+          throw new HttpError(400, 'INVALID_CURSOR', 'Invalid message history cursor.');
+        }
+      }
+
+      const direction = afterDate ? 'asc' : 'desc';
       const messages = await db.message.findMany({
         where: {
           sessionId: session.id,
           ...(afterDate ? { sentAt: { gte: afterDate } } : {}),
         },
-        orderBy: [{ sentAt: 'asc' }, { id: 'asc' }],
-        take: 100,
+        orderBy: [{ sentAt: direction }, { id: direction }],
+        ...(beforeId ? { cursor: { id: beforeId }, skip: 1 } : {}),
+        take: afterDate ? MESSAGE_PAGE_SIZE : MESSAGE_PAGE_SIZE + 1,
       });
 
-      res.json({ messages: messages.map(formatMessage) });
+      const page = messages.slice(0, MESSAGE_PAGE_SIZE);
+      const nextBefore = messages.length > MESSAGE_PAGE_SIZE ? page[page.length - 1].id : null;
+      if (!afterDate) page.reverse();
+      res.json({ messages: page.map(formatMessage), nextBefore } satisfies ChatHistoryDTO);
     })
   );
 
